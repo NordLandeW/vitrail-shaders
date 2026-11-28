@@ -1083,6 +1083,7 @@ public final class PackChoice {
 		// caller of this method is somebody asking for the pack to be read again, and a pack edited
 		// on the disk under the same name would otherwise be reported once for the whole session.
 		reported = null;
+		OpenedPack.forgetKept();
 		readAgain(gameDirectory);
 	}
 

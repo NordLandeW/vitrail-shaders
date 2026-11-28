@@ -534,7 +534,7 @@ public final class PackProgram {
 	 * A multiplier, once the same has been done. A pack does write one with no decimal point at
 	 * all, Reverie's {@code vec2(1, 1)}, so the number is read in both forms.
 	 */
-	private static final Pattern FRACTION = Pattern.compile("-?(?:\\d+\\.?\\d*|\\.\\d+)[fF]?");
+	private static final Pattern FRACTION = Pattern.compile("-?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?[fF]?");
 
 	/** A local size, which the language counts in whole numbers and cannot write as a negative. */
 	private static final Pattern LITERAL = Pattern.compile("\\d+");
@@ -621,7 +621,7 @@ public final class PackProgram {
 				// either way, and the log is the only place a word this engine cannot read is
 				// ever said, so a directive naming two of them owes both.
 				for (int axis = 0; axis < 3; axis++) {
-					Integer count = valueOf(matcher.group(axis + 1), unit.defines(), WHOLE,
+					Integer count = valueOf(matcher.group(axis + 1), unit, i, WHOLE,
 							Integer::valueOf, "workGroups", unresolved);
 					whole &= count != null;
 					if (count != null) {
@@ -668,9 +668,9 @@ public final class PackProgram {
 
 			Matcher matcher = WORK_GROUPS_RENDER.matcher(lines.get(i));
 			if (matcher.find()) {
-				Float width = valueOf(matcher.group(1), unit.defines(), FRACTION, Float::valueOf,
+				Float width = valueOf(matcher.group(1), unit, i, FRACTION, Float::valueOf,
 						"workGroupsRender", unresolved);
-				Float height = valueOf(matcher.group(2), unit.defines(), FRACTION, Float::valueOf,
+				Float height = valueOf(matcher.group(2), unit, i, FRACTION, Float::valueOf,
 						"workGroupsRender", unresolved);
 				if (width != null && height != null) {
 					render[0] = Math.max(0.0F, width);
@@ -698,11 +698,11 @@ public final class PackProgram {
 	 * caller's caller catches it around the translation and drops the program, where Iris only
 	 * carries the directive absent.
 	 */
-	private static <T> T valueOf(String argument, Map<String, String> defines, Pattern shape,
+	private static <T> T valueOf(String argument, ExpandedUnit unit, int line, Pattern shape,
 			Function<String, T> number, String directive, Collection<String> unresolved) {
 		String value = argument.trim();
 		for (int hop = 0; hop < MACRO_HOPS && MACRO.matcher(value).matches(); hop++) {
-			String stood = defines.get(value);
+			String stood = unit.defineAt(value, line);
 			if (stood == null) {
 				break;
 			}
@@ -818,7 +818,7 @@ public final class PackProgram {
 			Matcher matcher = LOCAL_SIZE.matcher(line);
 			while (matcher.find()) {
 				String axis = matcher.group(1);
-				Integer size = valueOf(argumentAt(line, matcher.end()), unit.defines(), LITERAL,
+				Integer size = valueOf(argumentAt(line, matcher.end()), unit, i, LITERAL,
 						Integer::valueOf, "local_size_" + axis, unresolved);
 				read &= size != null;
 				if (size != null) {

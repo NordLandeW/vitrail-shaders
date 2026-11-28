@@ -11,6 +11,14 @@ publishing a jar named after one thing and built from another.
 Everything is a pre-release while the version stays under `1.0.0`. Nothing here is a promise about
 what the next one holds.
 
+## Unreleased
+
+### Fixed
+
+- Compute passes use the workgroup dimensions declared by the pack, including when an included
+  macro is redefined later. Reloading picks up edits that preserve file size and modification time.
+  Packs can also use projected volume samples and conditions with fractional or octal numbers.
+
 ## 0.13.0-beta
 
 ### Added

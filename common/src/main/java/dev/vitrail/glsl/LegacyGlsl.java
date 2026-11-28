@@ -784,6 +784,7 @@ public final class LegacyGlsl {
 		functions.put("texture2DLod", "textureLod");
 		functions.put("texture3DLod", "textureLod");
 		functions.put("textureCubeLod", "textureLod");
+		functions.put("texture3DProj", "textureProj");
 		functions.put("texture2DProj", "textureProj");
 		functions.put("texture2DProjLod", "textureProjLod");
 		functions.put("texture2DGrad", "textureGrad");

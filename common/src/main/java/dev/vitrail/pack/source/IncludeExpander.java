@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -178,12 +179,12 @@ public final class IncludeExpander {
 		}
 
 		long began = System.nanoTime();
-		State state = new State(startingDefines(relative), this.loose);
+		State state = new State(startingDefines(relative), this.loose, relative.endsWith(".csh"));
 
 		expandFile(entry, 0, state);
 
 		ExpandedUnit unit = new ExpandedUnit(relative, List.copyOf(state.output), state.version,
-				state.toStats(), state.live, state.defines);
+				state.toStats(), state.live, state.defines, state.changes);
 		if (this.partOfALoad) {
 			LoadClock.expansion(System.nanoTime() - began);
 			this.source.rememberUnit(this.settings, relative, unit);
@@ -672,7 +673,7 @@ public final class IncludeExpander {
 	private String track(String line, State state) {
 		Matcher undef = UNDEF.matcher(line);
 		if (undef.matches()) {
-			state.defines.remove(undef.group(1));
+			state.define(undef.group(1), null);
 			return line;
 		}
 
@@ -681,11 +682,11 @@ public final class IncludeExpander {
 		Matcher applied = DEFINE.matcher(rewritten);
 
 		if (applied.matches()) {
-			state.defines.put(applied.group(1),
+			state.define(applied.group(1),
 					LINE_COMMENT.matcher(applied.group(2)).replaceAll("").trim());
 		} else if (original.matches()) {
 			// The line declared something and no longer does: a switch that was turned off.
-			state.defines.remove(original.group(1));
+			state.define(original.group(1), null);
 		}
 
 		return rewritten;
@@ -707,12 +708,17 @@ public final class IncludeExpander {
 	 *             {@code #undef} took back. The text keeps the names as the pack wrote them,
 	 *             because the compiler substitutes them itself; a reader that has to know a value
 	 *             BEFORE anything is compiled, as the dispatch size of a compute program is, has
-	 *             nowhere else to read it. It is the table as the last line of the unit leaves it,
-	 *             so a name the pack declares twice reads as its second declaration wherever it is
-	 *             used, which is the one shape a preprocessor would answer differently
+	 *             nowhere else to read it. Compute units also retain each change for declaration-time lookup.
+	 * @param changes macro changes indexed by name in flattened source order
 	 */
 	public record ExpandedUnit(String entry, List<String> lines, String version,
-			ExpansionStats stats, BitSet live, Map<String, String> defines) {
+			ExpansionStats stats, BitSet live, Map<String, String> defines,
+			Map<String, List<DefineChange>> changes) {
+
+		public ExpandedUnit(String entry, List<String> lines, String version,
+				ExpansionStats stats, BitSet live, Map<String, String> defines) {
+			this(entry, lines, version, stats, live, defines, Map.of());
+		}
 
 		/**
 		 * Copied in and copied out, a {@link BitSet} being mutable. In on its own was enough while
@@ -727,6 +733,13 @@ public final class IncludeExpander {
 		public ExpandedUnit {
 			live = (BitSet) live.clone();
 			defines = Map.copyOf(defines);
+			if (changes.isEmpty()) {
+				changes = Map.of();
+			} else {
+				Map<String, List<DefineChange>> frozen = new LinkedHashMap<>();
+				changes.forEach((name, history) -> frozen.put(name, List.copyOf(history)));
+				changes = Map.copyOf(frozen);
+			}
 		}
 
 		@Override
@@ -738,12 +751,28 @@ public final class IncludeExpander {
 			return String.join("\n", this.lines);
 		}
 
+		public String defineAt(String name, int line) {
+			for (DefineChange change : this.changes.getOrDefault(name, List.of())) {
+				if (change.line() > line) {
+					return change.previous();
+				}
+			}
+
+			return this.defines.get(name);
+		}
+
 		public boolean isLive(int line) {
 			return this.live.get(line);
 		}
 	}
 
+	public record DefineChange(int line, String previous) {
+	}
+
 	private static final class State {
+
+		private final Map<String, List<DefineChange>> changes;
+		private final boolean trackChanges;
 
 		private final Map<String, String> defines;
 		private final Set<String> loose;
@@ -780,9 +809,19 @@ public final class IncludeExpander {
 		 */
 		private boolean inBlockComment;
 
-		private State(Map<String, String> defines, Set<String> loose) {
+		private State(Map<String, String> defines, Set<String> loose, boolean trackChanges) {
+			this.trackChanges = trackChanges;
+			this.changes = trackChanges ? new LinkedHashMap<>() : Map.of();
 			this.defines = new LinkedHashMap<>(defines);
 			this.loose = loose;
+		}
+
+		private void define(String name, String value) {
+			String previous = value == null ? this.defines.remove(name) : this.defines.put(name, value);
+			if (this.trackChanges && !Objects.equals(value, previous)) {
+				this.changes.computeIfAbsent(name, ignored -> new ArrayList<>())
+						.add(new DefineChange(this.output.size(), previous));
+			}
 		}
 
 		private void loose(String relative, Logical logical, String decided) {

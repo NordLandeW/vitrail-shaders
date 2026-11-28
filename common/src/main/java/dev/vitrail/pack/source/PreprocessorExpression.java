@@ -40,6 +40,8 @@ public final class PreprocessorExpression {
 	/** How far one name may lead to another before the nest is called unresolvable. */
 	private static final int MAX_RESOLUTION_DEPTH = 8;
 
+	private static final int MAX_EXPANDED_TOKENS = 65_536;
+
 	/**
 	 * No real expression nests this deep, and a crafted one must not reach the stack limit. A
 	 * bracket and a prefix operator nest the same way and share the budget, because a bracket
@@ -54,7 +56,6 @@ public final class PreprocessorExpression {
 
 	private final List<String> tokens;
 	private final Map<String, String> defines;
-	private final int depth;
 
 	private int position;
 	private int nesting;
@@ -109,10 +110,9 @@ public final class PreprocessorExpression {
 		}
 	}
 
-	private PreprocessorExpression(List<String> tokens, Map<String, String> defines, int depth) {
+	private PreprocessorExpression(List<String> tokens, Map<String, String> defines) {
 		this.tokens = tokens;
 		this.defines = defines;
-		this.depth = depth;
 	}
 
 	public static Optional<Boolean> evaluate(String expression, Map<String, String> defines) {
@@ -132,7 +132,7 @@ public final class PreprocessorExpression {
 
 	/** The same as {@link #evaluate}, with what the caller needs to know about the text itself. */
 	public static Verdict decide(String expression, Map<String, String> defines) {
-		Reading read = read(expression, defines, 0);
+		Reading read = read(expression, defines);
 
 		return new Verdict(read.value().map(Scalar::truth), read.fractional());
 	}
@@ -142,17 +142,14 @@ public final class PreprocessorExpression {
 	}
 
 	/** The numeric answer, which is what a name resolving to an expression needs. */
-	private static Reading read(String expression, Map<String, String> defines, int depth) {
-		if (depth > MAX_RESOLUTION_DEPTH) {
+	private static Reading read(String expression, Map<String, String> defines) {
+		List<String> tokens = new ArrayList<>();
+		if (!expand(tokenise(stripComments(expression)), defines, new ArrayList<>(), tokens)
+				|| tokens.isEmpty()) {
 			return new Reading(Optional.empty(), false);
 		}
 
-		List<String> tokens = tokenise(stripComments(expression));
-		if (tokens.isEmpty()) {
-			return new Reading(Optional.empty(), false);
-		}
-
-		PreprocessorExpression parser = new PreprocessorExpression(tokens, defines, depth);
+		PreprocessorExpression parser = new PreprocessorExpression(tokens, defines);
 		Scalar result = parser.logicalOr();
 		if (parser.failed || parser.malformed || parser.position < tokens.size()) {
 			return new Reading(Optional.empty(), parser.fractional);
@@ -180,10 +177,16 @@ public final class PreprocessorExpression {
 				}
 
 				tokens.add(text.substring(start, i));
-			} else if (Character.isDigit(c)) {
+			} else if (Character.isDigit(c) || (c == '.' && i + 1 < text.length()
+					&& Character.isDigit(text.charAt(i + 1)))) {
 				int start = i;
+				boolean hex = text.startsWith("0x", i) || text.startsWith("0X", i);
 				while (i < text.length() && isNumberPart(text.charAt(i))) {
-					i++;
+					char digit = text.charAt(i++);
+					if (!hex && (digit == 'e' || digit == 'E') && i < text.length()
+							&& (text.charAt(i) == '+' || text.charAt(i) == '-')) {
+						i++;
+					}
 				}
 
 				tokens.add(text.substring(start, i));
@@ -348,9 +351,10 @@ public final class PreprocessorExpression {
 	 * would call two consecutive integers equal above two to the fifty-third, where C does not.
 	 */
 	private static int compare(Scalar left, Scalar right) {
-		return left.integral() && right.integral()
-				? Long.compare(left.whole(), right.whole())
-				: Double.compare(left.number(), right.number());
+		if (left.integral() && right.integral()) {
+			return Long.compare(left.whole(), right.whole());
+		}
+		return left.number() == right.number() ? 0 : Double.compare(left.number(), right.number());
 	}
 
 	private Scalar shift() {
@@ -524,10 +528,7 @@ public final class PreprocessorExpression {
 		}
 
 		if (isIdentifier(token)) {
-			Reading read = resolve(token, this.defines, this.depth + 1);
-			this.fractional |= read.fractional();
-
-			return read.value().orElse(Scalar.of(0));
+			return Scalar.of(0);
 		}
 
 		Optional<Scalar> number = parseNumber(token);
@@ -558,38 +559,44 @@ public final class PreprocessorExpression {
 		return Scalar.of(this.defines.containsKey(name));
 	}
 
-	/**
-	 * An identifier stands for whatever it was defined as, and that in turn may be another
-	 * identifier or a whole expression. A name nothing defines is zero, which is what the
-	 * preprocessor does and what lets a pack test a setting it never declared.
-	 */
-	private static Reading resolve(String name, Map<String, String> defines, int depth) {
-		if (depth > MAX_RESOLUTION_DEPTH) {
-			return new Reading(Optional.of(Scalar.of(0)), false);
+	/** Substitute before parsing so operators in replacement text keep their original precedence. */
+	private static boolean expand(List<String> input, Map<String, String> defines,
+			List<String> active, List<String> output) {
+		for (String token : input) {
+			if (output.size() >= MAX_EXPANDED_TOKENS) {
+				return false;
+			}
+
+			// The operand of defined is a name, even if an alias expanded to the operator.
+			int size = output.size();
+			boolean operand = (size > 0 && output.getLast().equals("defined"))
+					|| (size > 1 && output.getLast().equals("(") && output.get(size - 2).equals("defined"));
+			String value = operand || token.equals("defined") ? null : defines.get(token);
+			if (value == null || active.contains(token)) {
+				output.add(token);
+			} else if (value.isBlank()) {
+				output.add("1");
+			} else {
+				if (active.size() >= MAX_RESOLUTION_DEPTH) {
+					return false;
+				}
+
+				active.add(token);
+				List<String> replacement = tokenise(stripComments(value));
+				boolean expanded = true;
+				if (replacement.isEmpty()) {
+					output.add("1");
+				} else {
+					expanded = expand(replacement, defines, active, output);
+				}
+				active.removeLast();
+				if (!expanded) {
+					return false;
+				}
+			}
 		}
 
-		String value = defines.get(name);
-		if (value == null || value.isBlank()) {
-			// Defined but empty is the usual shape of a switch that is on.
-			return new Reading(Optional.of(Scalar.of(defines.containsKey(name))), false);
-		}
-
-		String trimmed = value.trim();
-		Optional<Scalar> number = parseNumber(trimmed);
-		if (number.isPresent()) {
-			return new Reading(number, !number.get().integral());
-		}
-
-		if (isIdentifier(trimmed)) {
-			return resolve(trimmed, defines, depth + 1);
-		}
-
-		// An expression keeps its value rather than collapsing to one or zero. A pack that
-		// writes SHADOW_RES as QUALITY * 512 and then compares it against 256 is comparing
-		// sizes, and reducing that to a truth value quietly gives the wrong branch.
-		Reading read = read(trimmed, defines, depth + 1);
-
-		return new Reading(Optional.of(read.value().orElse(Scalar.of(1))), read.fractional());
+		return true;
 	}
 
 	private static boolean isIdentifier(String token) {
@@ -625,11 +632,12 @@ public final class PreprocessorExpression {
 			// the caller is told the line held one so that it can answer for a compiler that will
 			// not. An exponent makes a number fractional as surely as a point does, 1e3 being a
 			// float in every language that has both.
-			if (text.indexOf('.') >= 0 || text.indexOf('e') >= 0 || text.indexOf('E') >= 0) {
+			if (text.indexOf('.') >= 0 || text.indexOf('e') >= 0 || text.indexOf('E') >= 0
+					|| token.endsWith("f") || token.endsWith("F")) {
 				return Optional.of(Scalar.fraction(Double.parseDouble(text)));
 			}
 
-			return Optional.of(Scalar.of(Long.parseLong(text)));
+			return Optional.of(Scalar.of(Long.parseLong(text, text.startsWith("0") ? 8 : 10)));
 		} catch (NumberFormatException e) {
 			return Optional.empty();
 		}

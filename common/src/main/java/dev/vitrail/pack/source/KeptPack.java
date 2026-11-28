@@ -46,10 +46,9 @@ import java.util.stream.Stream;
  * <p>
  * <strong>What decides that two loads may share an opening is written out rather than assumed.</strong>
  * The pack path, the settings the player chose, the profile, and the engine's whole define table,
- * which carries the world's registries and is exactly what moves under a pack at a world join. On
- * top of those the pack's own files are fingerprinted by size and modification time, so an archive
- * or a directory edited on the disk is opened afresh; a directory pack being the one every workshop
- * edits between two loads, that check is the reason this can be offered to a directory at all.
+ * which carries the world's registries and is exactly what moves under a pack at a world join. Automatic reloads
+ * also compare file sizes and modification times. An explicit reload drops the opening before
+ * reading, even when an editor has preserved both of those attributes.
  * <p>
  * <strong>And what a reader worked out of an opening is NOT kept.</strong> {@link
  * ShaderPackSource#forgetDerived} empties those at that reading's close: a plan, a texture set or a
