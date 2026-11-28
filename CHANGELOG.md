@@ -25,6 +25,8 @@ what the next one holds.
   A failed import can be retried with the same file name. Older selections containing an equals
   sign are read correctly.
 - Local builds recompile shaders when the translator changes, even if the mod version stays the same.
+- Shader settings, compilation notices and graphics backend prompts now use the selected language
+  in thirteen more locales.
 
 ## 0.13.0-beta
 
