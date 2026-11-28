@@ -98,6 +98,11 @@ public final class BlockStateIds {
 	 * the price of never missing the one that counts, and it is the cheaper of the two mistakes.
 	 */
 	private static volatile int generation;
+	private static volatile boolean voxelizeLights;
+
+	public static boolean voxelizeLights() {
+		return voxelizeLights && !PackChain.stopped();
+	}
 
 	private BlockStateIds() {
 	}
@@ -110,7 +115,7 @@ public final class BlockStateIds {
 	// One writer, here, and the counter is volatile for the mesh readers rather than for a second
 	// writer: a pack is installed where the pack is read, and two loads never overlap.
 	@SuppressWarnings("NonAtomicVolatileUpdate")
-	static void install(BlockIds ids) {
+	static void install(BlockIds ids, boolean lightBlocks) {
 		Object2IntMap<BlockState> built = empty();
 		List<String> unknown = new ArrayList<>();
 		// A set, because a declaration on a tag walks every block of it and would otherwise say the
@@ -133,7 +138,9 @@ public final class BlockStateIds {
 		}
 
 		Object2IntMap<BlockState> previous = table;
+		boolean geometryChanged = lightBlocks != voxelizeLights;
 		table = built;
+		voxelizeLights = lightBlocks;
 		generation++;
 		if (!ids.isEmpty()) {
 			// The table is numbered here as well as where it is read back, and for the same reason:
@@ -166,7 +173,7 @@ public final class BlockStateIds {
 		}
 
 		ids.problems().forEach(problem -> Vitrail.logger().warn("{}", problem));
-		rebuildIfMoved(previous, built);
+		rebuildIfMoved(previous, built, geometryChanged);
 	}
 
 	/**
@@ -192,13 +199,13 @@ public final class BlockStateIds {
 	 * equal table and asks for nothing.
 	 */
 	private static void rebuildIfMoved(Object2IntMap<BlockState> previous,
-			Object2IntMap<BlockState> built) {
+			Object2IntMap<BlockState> built, boolean geometryChanged) {
 		Minecraft minecraft = Minecraft.getInstance();
-		if (minecraft == null || minecraft.level == null || previous.equals(built)) {
+		if (minecraft == null || minecraft.level == null || (!geometryChanged && previous.equals(built))) {
 			return;
 		}
 
-		Vitrail.logger().info("The block ids moved, from {} states to {}. The sections carry them, so "
+		Vitrail.logger().info("The section mesh settings changed ({} to {} block states), so "
 				+ "they are all built again", previous.size(), built.size());
 		minecraft.levelExtractor.allChanged();
 	}

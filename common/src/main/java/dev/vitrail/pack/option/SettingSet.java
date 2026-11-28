@@ -2,6 +2,10 @@ package dev.vitrail.pack.option;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * The settings in force for one reading of a pack: what the pack declares, then what a profile
@@ -59,13 +63,19 @@ public final class SettingSet {
 
 	private final Map<String, OptionValue> chosen;
 	private final Map<String, String> engine;
+	private final Map<String, String> shaderDefines;
 	private final String variantName;
 	private final int scale;
 
 	private SettingSet(Map<String, OptionValue> chosen, Map<String, String> engine, String variantName,
-			int scale) {
+			int scale, List<String> optionalFeatures) {
 		this.chosen = Map.copyOf(chosen);
 		this.engine = Map.copyOf(engine);
+		Set<String> optional = optionalFeatures.stream().map(name -> "IRIS_FEATURE_" + name.toUpperCase(Locale.ROOT))
+				.collect(Collectors.toSet());
+		Map<String, String> shader = new LinkedHashMap<>(engine);
+		shader.keySet().removeIf(name -> name.startsWith("IRIS_FEATURE_") && !optional.contains(name));
+		this.shaderDefines = Map.copyOf(shader);
 		this.variantName = variantName;
 		this.scale = scale;
 	}
@@ -85,13 +95,18 @@ public final class SettingSet {
 
 	public static SettingSet resolve(Map<String, OptionValue> profile, Map<String, OptionValue> user,
 			String variantName) {
+		return resolve(profile, user, variantName, List.of());
+	}
+
+	public static SettingSet resolve(Map<String, OptionValue> profile, Map<String, OptionValue> user,
+			String variantName, List<String> optionalFeatures) {
 		Map<String, OptionValue> chosen = new LinkedHashMap<>(profile);
 		chosen.putAll(user);
 
 		// Taken once here rather than read where it is used, so that every unit of one reading
 		// is expanded at the same size even if the player moves the slider while a pack loads.
 		return new SettingSet(chosen, EngineDefines.table(EngineDefines.machine()), variantName,
-			shadowMapScale);
+				shadowMapScale, optionalFeatures);
 	}
 
 	/** The percentage this reading expands at, for the one declaration it touches. */
@@ -179,6 +194,6 @@ public final class SettingSet {
 	 * the parse. Reserving that one word fixed that one word. Nothing reserves the next.
 	 */
 	public Map<String, String> unitDefines() {
-		return this.engine;
+		return this.shaderDefines;
 	}
 }

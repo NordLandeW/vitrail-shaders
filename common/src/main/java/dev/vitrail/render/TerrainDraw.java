@@ -828,6 +828,12 @@ public final class TerrainDraw {
 		return wanted;
 	}
 
+	/** A pack declaring texture filtering supplies its own RGSS shader code. */
+	public static boolean allowsRgss() {
+		TerrainDraw terrain = PackChain.terrain();
+		return !wanted || (terrain != null && terrain.values.packTextureFiltering());
+	}
+
 	/**
 	 * What the world's own opaque geometry does about the mask the scene seed is cut with, which
 	 * anything else meaning to claim a pixel against that seed has to know before it claims one.

@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * The symbols the engine has to define before a pack sees its own code.
@@ -129,7 +131,17 @@ public final class EngineDefines {
 		}
 	}
 
-	/** What a caller with no device to ask gets, which is the harness and the corpus measurements. */
+	/** Device capabilities shared by properties, shader macros and required-feature validation. */
+	public static Set<String> supportedFeatures(boolean bufferBlending) {
+		Set<String> features = new LinkedHashSet<>(List.of("BLOCK_EMISSION_ATTRIBUTE", "CAN_DISABLE_WEATHER",
+				"COMPUTE_SHADERS", "CUSTOM_IMAGES", "ENTITY_TRANSLUCENT", "FADE_VARIABLE", "HIGHER_SHADOWCOLOR",
+				"REVERSED_CULLING", "SEPARATE_HARDWARE_SAMPLERS", "SSBO", "TEXTURE_FILTERING"));
+		if (bufferBlending) {
+			features.add("PER_BUFFER_BLENDING");
+		}
+		return features;
+	}
+
 	public static Map<String, String> table(int mcVersion) {
 		return table(Environment.of(mcVersion));
 	}
@@ -178,85 +190,9 @@ public final class EngineDefines {
 		// it is also a promise, and every one of those has to work before it can stay.
 		defines.put("IS_IRIS", "");
 
-		// Custom images are the voxel volumes Complementary writes from shadow geometry and floods
-		// in shadowcomp, and the symbol is a promise of that pipe: the allocation, the 3D bind and
-		// the compute dispatch are all there, and a pack that reads it goes down the road that
-		// uses them.
-		defines.put("IRIS_FEATURE_CUSTOM_IMAGES", "");
-
-		// The block emission attribute is served: the chunk element carries the block's own light
-		// in the fourth component of at_midBlock, on the terrain and in the shadow map alike
-		// (SodiumVertex.MID_BLOCK). Iris holds the flag usable whatever the hardware
-		// (features/FeatureFlags.java:20), and packs decide more than a vertex read on it:
-		// Complementary sizes its two reflection targets under it, Bliss writes its voxel
-		// emission under it.
-		defines.put("IRIS_FEATURE_BLOCK_EMISSION_ATTRIBUTE", "");
-
-		// A blending entity draw asks for the pack's own gbuffers_entities_translucent rather than
-		// for the opaque entity file, and its block entity twin for gbuffers_block_translucent
-		// (render/EntityDraw), each falling back onto its own opaque name so a pack that ships one
-		// entity program still draws its whole family with the file it wrote
-		// (pack/model/ProgramFallbacks). That is the whole of what the name buys: Iris routes the
-		// blending entity pipelines through getTranslucent whatever the pack declared
-		// (pipeline/IrisPipelines.java:35,38,210-220) and reads the flag nowhere else, holding it
-		// usable on every machine (features/FeatureFlags.java:18). A pack that ships the program
-		// without declaring the name is therefore drawn the same on both, which is what BSL,
-		// Complementary and Noble do.
-		defines.put("IRIS_FEATURE_ENTITY_TRANSLUCENT", "");
-
-		// shadowtex0HW and shadowtex1HW are bound, the same two depth images as the plain pair and
-		// compared where the pack declares them so (SamplerPlan.SHADOW_DEPTH). Iris poses this one
-		// whatever the hardware, features/FeatureFlags.java:12.
-		defines.put("IRIS_FEATURE_SEPARATE_HARDWARE_SAMPLERS", "");
-
-		// The eight shadow colour buffers are served: a pack that declares HIGHER_SHADOWCOLOR may
-		// name shadowcolor0 to shadowcolor7, and render/ShadowTargets allocates the ones some
-		// program of the place writes or samples. Iris holds the flag usable whatever the hardware
-		// (features/FeatureFlags.java:13) and reads it in one place only, the size of its shadow
-		// colour array (shadows/ShadowRenderTargets.java:46). This define does not raise that
-		// ceiling and must not be read as though it did: what sizes it is the pack's own
-		// iris.features line, TargetPlan.shadowCeiling here.
-		defines.put("IRIS_FEATURE_HIGHER_SHADOWCOLOR", "");
-
-		// Storage blocks are served: a bufferObject directive is read and its buffer allocated
-		// (render/storage/StorageBuffers), and a block a program declares is bound as a storage descriptor
-		// rather than a uniform one (mixin/VulkanBindGroupLayoutMixin). Iris holds the flag usable
-		// only where the driver has them (features/FeatureFlags.java:22,
-		// IrisRenderSystem.supportsSSBO). Vulkan has them everywhere, so the condition has nothing
-		// left to test.
-		defines.put("IRIS_FEATURE_SSBO", "");
-
-		// Compute passes are served: a shadow compute is dispatched at the head of the frame and a
-		// compute hanging off a full screen pass right before that pass, both reading and storing
-		// the colour targets on the halves the pass reads (render/PackCompute). Complementary's
-		// floodfill and Photon's sky lighting are both that road and both run. Iris holds the flag
-		// usable where the driver has compute (features/FeatureFlags.java:14,
-		// IrisRenderSystem.supportsCompute); Vulkan has it everywhere, so the condition has nothing
-		// left to test, as with the storage blocks above.
-		defines.put("IRIS_FEATURE_COMPUTE_SHADERS", "");
-
-		// Per buffer blending is served where the DEVICE serves it, which is the one symbol here
-		// that is not posed for every machine: a blend.<program>.<buffer> directive is built into
-		// the attachment whose rank its target holds (render/GeometryProgram.state), and two
-		// attachments of one Vulkan pipeline carry two blend states only under independentBlend.
-		// Iris withholds its own flag where ITS api cannot part them either, the driver having to
-		// carry ARB_draw_buffers_blend or OpenGL 4.0 (features/FeatureFlags.java:15,
-		// IrisRenderSystem.supportsBufferBlending). Same rule over a different question: a Vulkan
-		// device feature and a GL extension are asked of two APIs, so the machines the two engines
-		// withhold the symbol from are not the same set.
-		if (environment.bufferBlending()) {
-			defines.put("IRIS_FEATURE_PER_BUFFER_BLENDING", "");
+		for (String feature : supportedFeatures(environment.bufferBlending())) {
+			defines.put("IRIS_FEATURE_" + feature, "");
 		}
-
-		// The rest of IRIS_FEATURE_ stays unposted until each capability is served, and every name
-		// above but the per buffer one is posed for every pack, that one following the device as
-		// said just above. That is a divergence: Iris poses IRIS_FEATURE_X only where the pack
-		// itself listed X under iris.features.optional
-		// (shaderpack/ShaderPack.java:246-250), its all-usable list serving the evaluation of
-		// shaders.properties and nothing in the GLSL (lines 171-175). The two differ only for a
-		// pack that reads a symbol it never declared, and closing it is a lot of its own. See
-		// ShaderProperties.declares for the declaration itself, and PackChain for what a pack
-		// requiring one of these names is told.
 
 		// Straight off the enum the engine sets, so that the number a pack compares against and the
 		// number the block carries cannot part company. The value IS the ordinal.

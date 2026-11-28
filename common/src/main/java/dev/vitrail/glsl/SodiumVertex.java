@@ -49,6 +49,9 @@ import java.util.Set;
  */
 public final class SodiumVertex {
 
+	public static final String CHUNK_FADE = "VITRAIL_CHUNK_FADE";
+	public static final String SECTION_TIMES = "u_SectionTimeInfo";
+
 	/** What the prologue is called. The wrapper around the pack's own {@code main} calls it. */
 	public static final String PROLOGUE = "ofSodiumVertex";
 
@@ -166,8 +169,13 @@ public final class SodiumVertex {
 	 */
 	private static final Map<String, String> OUT_OF = outOf();
 
-	/** The names of {@link #OUT_OF}, for a caller asking whether the mesh answers one of them. */
-	public static final Set<String> ANSWERED = OUT_OF.keySet();
+	/** Pack inputs supplied by the mesh or Sodium's per-section timing buffer. */
+	public static final Set<String> ANSWERED;
+	static {
+		Set<String> answered = new LinkedHashSet<>(OUT_OF.keySet());
+		answered.add("mc_chunkFade");
+		ANSWERED = Set.copyOf(answered);
+	}
 
 	/**
 	 * Every texture unit above the light map. Declared whether the pack mentions them or not costs
@@ -290,6 +298,14 @@ public final class SodiumVertex {
 		lines.add("vec3 of_Normal;");
 
 		Map<String, String> globals = VertexPrologue.globals(used, synthesized, FIXED);
+		boolean chunkFade = "float".equals(globals.get("mc_chunkFade"));
+		if (chunkFade) {
+			// Sodium's terrain UBO stores the reciprocal fade duration at byte 176 on both releases.
+			lines.add("#ifdef " + CHUNK_FADE);
+			lines.add("layout(std140) uniform u_Globals { layout(offset = 176) float of_FadeRate; };");
+			lines.add("uniform isamplerBuffer " + SECTION_TIMES + ";");
+			lines.add("#endif");
+		}
 
 		// A name the mesh answers is left uninitialised here and filled in the prologue below, like
 		// of_Vertex above it. A global initialiser that reads an attribute is not a constant
@@ -323,6 +339,12 @@ public final class SodiumVertex {
 		}
 
 		lines.add("void " + PROLOGUE + "() {");
+		if (chunkFade) {
+			lines.add("#ifdef " + CHUNK_FADE);
+			lines.add("int start = texelFetch(" + SECTION_TIMES + ", int(of_RegionId * 256u + a_LightAndData.w)).r;");
+			lines.add("mc_chunkFade = start < 0 ? 1.0 : clamp(float(of_RegionAge - start) * of_FadeRate, 0.0, 1.0);");
+			lines.add("#endif");
+		}
 		lines.add("\tvec3 ofLocal = vec3(ofAxis(0u), ofAxis(10u), ofAxis(20u));");
 		lines.add("\tof_Vertex = vec4(ofLocal + of_RegionOffset"
 				+ " + ofSectionOrigin(a_LightAndData.w), 1.0);");

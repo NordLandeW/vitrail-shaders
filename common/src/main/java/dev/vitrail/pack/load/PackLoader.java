@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -67,7 +68,7 @@ public final class PackLoader {
 			// Every entry point is flattened, and the text is then thrown away. This stage is
 			// judged on whether the graph resolves, not on what comes out of it, and holding
 			// two hundred flattened units would cost a lot of memory to prove nothing.
-			SettingSet settings = SettingSet.defaults();
+			SettingSet settings = SettingSet.resolve(Map.of(), Map.of(), "default", properties.optionalFeatures());
 
 			// The file has conditionals of its own, and they read the settings, so the toggles
 			// can only be known once the settings are.

@@ -2,6 +2,7 @@ package dev.vitrail.glsl;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import dev.vitrail.pack.model.ProgramStage;
 import dev.vitrail.pack.source.OpenedPack;
@@ -71,6 +72,46 @@ class PackDirectivesTest {
 			}
 		} finally {
 			OpenedPack.forgetKept();
+		}
+	}
+
+	@Test
+	void usesDeclaredQuadAttributesInCompatibilityProfile() throws IOException {
+		Path shaders = Files.createDirectory(this.pack.resolve("shaders"));
+		Files.writeString(shaders.resolve("final.vsh"), """
+				#version 430 compatibility
+				in vec3 vaPosition;
+				in vec2 vaUV0;
+				out vec2 uv;
+				void main() { uv = vaUV0; gl_Position = vec4(vaPosition.xy * 2.0 - 1.0, 0.0, 1.0); }
+				""");
+		Files.writeString(shaders.resolve("final.fsh"), """
+				#version 430 compatibility
+				in vec2 uv;
+				void main() { gl_FragColor = vec4(uv, 0.0, 1.0); }
+				""");
+		var stage = PackProgram.load(this.pack, "final", true).orElseThrow().program().stages().get(ProgramStage.VERTEX);
+		assertTrue(stage.text().contains("#define vaPosition Position"));
+		assertTrue(stage.text().contains("#define vaUV0 UV0"));
+	}
+
+	@Test
+	void scopesFeatureMacrosToOptionalDeclarations() throws IOException {
+		Path shaders = Files.createDirectory(this.pack.resolve("shaders"));
+		Files.writeString(shaders.resolve("shaders.properties"), """
+				iris.features.required=CUSTOM_IMAGES
+				iris.features.optional=fade_variable
+				#ifdef IRIS_FEATURE_SSBO
+				voxelizeLightBlocks=true
+				#endif
+				""");
+		try (OpenedPack opened = OpenedPack.open(this.pack, Map.of(), "")) {
+			var settings = opened.settings();
+			var properties = settings.globalDefines(opened.options());
+			assertTrue(opened.properties().voxelizeLightBlocks(properties));
+			assertTrue(settings.unitDefines().containsKey("IRIS_FEATURE_FADE_VARIABLE"));
+			assertFalse(settings.unitDefines().containsKey("IRIS_FEATURE_CUSTOM_IMAGES"));
+			assertFalse(settings.unitDefines().containsKey("IRIS_FEATURE_SSBO"));
 		}
 	}
 

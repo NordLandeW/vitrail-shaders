@@ -17,6 +17,7 @@
 		"access.ByteBufferBuilderAccessor",
 		"CardinalLightingMixin",
 		"sodium.ChunkMeshFormatsMixin",
+		"sodium.LightBlockMeshingMixin",
 		"sodium.ChunkVertexMixin",
 		"ClientLevelMixin",
 		"CloudRendererMixin",

@@ -1,6 +1,8 @@
 package dev.vitrail.render;
 
 import dev.vitrail.mixin.access.TextureManagerAccessor;
+import dev.vitrail.render.pbr.PbrAtlases;
+import dev.vitrail.render.pbr.PbrTextures;
 
 import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
@@ -71,16 +73,23 @@ final class GameImages {
 	 * which registers and loads a texture it does not hold yet, so a name nothing answers would
 	 * leave a texture of the game behind it for the rest of the session.
 	 */
-	static GpuTextureView held(Identifier location) {
+	static GpuTextureView held(PackImages.LiveTexture reference) {
 		Minecraft minecraft = Minecraft.getInstance();
 		TextureManager manager = minecraft == null ? null : minecraft.getTextureManager();
-		if (manager == null || location == null) {
+		if (manager == null) {
 			return null;
 		}
 
 		Map<Identifier, AbstractTexture> loaded = ((TextureManagerAccessor) manager).vitrail$byPath();
-		AbstractTexture texture = loaded.get(location);
+		AbstractTexture texture = loaded.get(reference.base());
 		GpuTextureView view = texture == null ? null : viewOf(texture);
+		if (reference.material() != null) {
+			GpuTextureView material = PbrAtlases.view(view, reference.material());
+			if (material == null) {
+				material = PbrTextures.view(view, reference.material());
+			}
+			return material != null ? material : ConstantTextures.flatOrNull(reference.material());
+		}
 		if (view != null) {
 			return view;
 		}

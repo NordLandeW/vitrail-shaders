@@ -1,9 +1,11 @@
 package dev.vitrail.mixin.sodium;
 
 import dev.vitrail.render.TerrainDraw;
+import dev.vitrail.sodium.ShadowTerrain;
 
 import net.caffeinemc.mods.sodium.client.gpu.device.batch.MultiDrawBatch;
 import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
+import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderList;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import org.spongepowered.asm.mixin.Mixin;
@@ -31,13 +33,8 @@ import java.util.Map;
  * sun and the leaves, so a canopy's self-shadow came and went with where the camera stood, region
  * by region, refilled at the section boundaries the camera crossed inside the tree's own region.
  * <p>
- * Iris keeps a second render list and a second map of batches for its shadow pass and swaps both
- * into Sodium's fields around it ({@code compat/sodium/mixin/MixinRenderRegion.java}). Here the
- * light's walk replaces the camera's lists rather than swapping them, so only the batches need a
- * second home: the shadow draw takes its batch from this map, and the map is emptied wherever
- * Sodium empties its own, pass for pass, which is what keeps a batch from outliving the list or
- * the geometry it was filled from. What it costs is one more batch per region and pass the map
- * draws, a few tens of kilobytes each, freed with the region.
+ * The light's synchronous traversal fills a separate per-region section list. The camera can
+ * therefore retain its visibility and its draw commands across a shadow pass.
  */
 @Mixin(value = RenderRegion.class, remap = false)
 public abstract class MixinRenderRegion {
@@ -45,6 +42,19 @@ public abstract class MixinRenderRegion {
 	@Unique
 	private final Map<TerrainRenderPass, MultiDrawBatch> vitrail$shadowBatches =
 			new IdentityHashMap<>();
+
+	@Unique
+	private ChunkRenderList vitrail$lightList;
+
+	@Inject(method = "getRenderList", at = @At("HEAD"), cancellable = true)
+	private void vitrail$lightList(CallbackInfoReturnable<ChunkRenderList> cir) {
+		if (ShadowTerrain.walkingLight()) {
+			if (this.vitrail$lightList == null) {
+				this.vitrail$lightList = new ChunkRenderList((RenderRegion) (Object) this);
+			}
+			cir.setReturnValue(this.vitrail$lightList);
+		}
+	}
 
 	@Inject(method = "getCachedBatch", at = @At("HEAD"), cancellable = true)
 	private void vitrail$shadowBatch(TerrainRenderPass pass,
@@ -55,10 +65,13 @@ public abstract class MixinRenderRegion {
 		}
 	}
 
-	@Inject(method = "clearAllCachedBatches", at = @At("HEAD"))
+	@Inject(method = "clearAllCachedBatches", at = @At("HEAD"), cancellable = true)
 	private void vitrail$clearAll(CallbackInfo ci) {
 		for (MultiDrawBatch batch : this.vitrail$shadowBatches.values()) {
 			batch.clear();
+		}
+		if (ShadowTerrain.walkingLight()) {
+			ci.cancel();
 		}
 	}
 

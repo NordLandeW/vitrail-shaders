@@ -8,6 +8,7 @@ import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
 import dev.vitrail.pack.model.TargetName;
 import dev.vitrail.pack.texture.CustomImages;
+import dev.vitrail.render.GeometryStage;
 import dev.vitrail.render.WideSamplerSets;
 import dev.vitrail.render.storage.StorageBuffers;
 import dev.vitrail.render.storage.StorageImages;
@@ -19,6 +20,7 @@ import org.lwjgl.vulkan.VkDevice;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 import java.nio.LongBuffer;
 import java.util.List;
@@ -36,6 +38,14 @@ import java.util.List;
  */
 @Mixin(VulkanRenderPipeline.class)
 public abstract class VulkanRenderPipelineMixin {
+
+	@ModifyArg(method = "compile", require = 1, index = 0,
+			at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VkPipelineShaderStageCreateInfo;"
+					+ "stage(I)Lorg/lwjgl/vulkan/VkPipelineShaderStageCreateInfo;"))
+	private static int vitrail$shaderStage(int stage, @Local BackendRenderPipeline.CreateInfo.Shader shader) {
+		return GeometryStage.isUnit(shader.name()) ? VK12.VK_SHADER_STAGE_GEOMETRY_BIT : stage;
+	}
+
 
 	/** The uniform whose binding the loop is writing, on the thread compiling this pipeline. */
 	@Unique
@@ -89,6 +99,18 @@ public abstract class VulkanRenderPipelineMixin {
 			VkAllocationCallbacks allocator, LongBuffer handle, Operation<Integer> original,
 			@Local(argsOnly = true) BackendRenderPipeline.CreateInfo pipeline) {
 		CURRENT.remove();
+		for (var shader : pipeline.shaders()) {
+			if (GeometryStage.isUnit(shader.name())) {
+				var bindings = info.pBindings();
+				var reflection = shader.module().getReflectionInfoIfAvailable();
+				if (reflection != null && bindings != null) {
+					for (var descriptor : reflection.descriptors()) {
+						var binding = bindings.get(descriptor.binding());
+						binding.stageFlags(binding.stageFlags() | VK12.VK_SHADER_STAGE_GEOMETRY_BIT);
+					}
+				}
+			}
+		}
 		boolean allocated = WideSamplerSets.dropPush(info, pipeline.name());
 		int result = original.call(device, info, allocator, handle);
 		if (result == VK12.VK_SUCCESS) {

@@ -305,6 +305,7 @@ final class PackPass {
 			}
 		}
 
+		GeometryStage.configure(builder, loaded);
 		this.pipeline = builder.build();
 
 		// Filed against the pipeline and not the program, because the pipeline is what the

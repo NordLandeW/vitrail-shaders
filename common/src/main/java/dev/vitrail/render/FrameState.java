@@ -228,6 +228,7 @@ public final class FrameState implements WorldState {
 	private int atlasHeight;
 	private float anisotropy;
 	private int textureFilteringMode;
+	boolean packTextureFiltering;
 	private float chunkFadeTimeInv;
 
 	/**
@@ -1116,7 +1117,7 @@ public final class FrameState implements WorldState {
 		this.anisotropy = filtering == TextureFilteringMethod.ANISOTROPIC
 				? minecraft.options.maxAnisotropyValue()
 				: 0.0F;
-		this.textureFilteringMode = switch (filtering) {
+		this.textureFilteringMode = !this.packTextureFiltering ? 0 : switch (filtering) {
 			case NONE -> 0;
 			case RGSS -> 1;
 			case ANISOTROPIC -> 2;

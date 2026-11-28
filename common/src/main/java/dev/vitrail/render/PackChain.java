@@ -1022,16 +1022,33 @@ public final class PackChain {
 		}
 	}
 
-	/**
-	 * Dispatches {@code shadowcomp} at the head of the frame, over the shadow geometry the frame
-	 * before it wrote.
-	 * <p>
-	 * Iris dispatches it inside its own shadow render ({@code ShadowRenderer.java:632-633}), which is
-	 * the same moment relative to the READERS: there the map is drawn and read within one frame,
-	 * here the shadow stage stands at the end of a frame and the map is one frame late, so the
-	 * moment that shares the frame of the gbuffers reading the volumes is this one. The caller in
-	 * {@code EngineStages} carries what putting it beside the shadow map instead would cost.
-	 */
+	/** Open resized targets before begin or shadows when the pack supplies initialization computes. */
+	public static void prepareSetup() {
+		PackChain chain = active;
+		if (!disabled && chain != null && chain.compute.hasSetup()) {
+			GpuDevice device = RenderSystem.tryGetDevice();
+			if (device != null) {
+				chain.beginFrame();
+				chain.openTargets(device);
+			}
+		}
+	}
+
+	/** Settle the camera, light matrices and frame parity before any shadow geometry consumes them. */
+	public static void beginShadowFrame() {
+		if (!disabled && active != null) {
+			active.beginFrame();
+		}
+	}
+
+	/** Make this frame's completed shadow map available to subsequent pack stages. */
+	public static void shadowMapReady() {
+		if (!disabled && active != null) {
+			active.values.view().shadowMapReady();
+		}
+	}
+
+	/** Run the pack's shadow compute over this frame's geometry before camera terrain starts. */
 	public static void dispatchShadowCompute() {
 		PackChain chain = active;
 		if (disabled || chain == null) {
@@ -1195,6 +1212,7 @@ public final class PackChain {
 		WorldState world = this.values.world();
 		this.fogClear.set(world.fogR(), world.fogG(), world.fogB(), 1.0F);
 		this.targets.clear(device.createCommandEncoder(), this.fogClear);
+		this.compute.setupAfterClear(device, this.values, this.targets);
 		// After the clear and not before. The clear is what pays the debt a fresh allocation owes,
 		// and it is the one call here that can throw; raised first, the second call of the same frame
 		// found the frame opened and skipped the clear it never got, and the debt died with the
@@ -1347,6 +1365,10 @@ public final class PackChain {
 	 * drawn at all. Cheap and idempotent, so both halves of the frame may ask.
 	 */
 	private Ready ready(GpuDevice device) {
+		return ready(device, false);
+	}
+
+	private Ready ready(GpuDevice device, boolean beforeShadow) {
 		Minecraft minecraft = Minecraft.getInstance();
 		RenderTarget main = minecraft == null ? null : minecraft.gameRenderer.mainRenderTarget();
 		if (main == null || main.getColorTexture() == null) {
@@ -1383,14 +1405,13 @@ public final class PackChain {
 		// Every frame here as well, and for the same reason as the pipelines of the chain.
 		boolean seeding = this.seed != null && this.seedEnabled && this.seed.prepare(device);
 
-		// Once a frame, whichever half asks first. The blocks above all: the passes of the early half
-		// have already been recorded against this very buffer by the time the late half runs, and
-		// mapping it again under them is a write to memory a command is holding, even when the bytes
-		// that go back are the same.
 		if (!this.filled) {
-			this.filled = true;
 			announce(main, seeding);
-			writeBlocks();
+			// Begin reads the previous map. Later programs read the newly published light matrices.
+			// Only write the range about to run; recorded draws retain their own uniform bytes.
+			int start = this.begun ? beginEnd() : 0;
+			writeBlocks(start, beforeShadow ? beginEnd() : this.programs.size());
+			this.filled = !beforeShadow;
 		}
 
 		openTargets(device);
@@ -2176,7 +2197,7 @@ public final class PackChain {
 			return;
 		}
 
-		Ready ready = ready(device);
+		Ready ready = ready(device, true);
 		if (ready == null) {
 			return;
 		}
@@ -3012,28 +3033,11 @@ public final class PackChain {
 	 * Fills every program's block in one mapping. A builder aligns from where it was handed the
 	 * buffer, so each block is written at its own offset and measured as though it started there.
 	 */
-	private void writeBlocks() {
-		// The clocks, the counters and the previous frame's matrices move at the frame boundary and
-		// never here: two passes of one frame have to be handed the same numbers, or the second one
-		// silently reprojects against itself and a smooth() of the pack fades at twice the speed.
-		// Idempotent, and whoever gets here first pays it, WHICH IS OFTEN NOT THIS LINE. A pack with
-		// a begin opens the frame here, at the head of the level frame and one step ahead of the
-		// shadow stage. A pack with no begin and a shadow compute opens it at dispatchShadowCompute
-		// instead, PackChain.java:964, which stands between the two ranges and carries a reason of
-		// its own; a pack with a prepare and neither of those opens it here too, one step behind
-		// that stage. On a place with none of the three, the terrain opens it during the world and
-		// this is free.
+	private void writeBlocks(int start, int end) {
 		beginFrame();
-
-		// Said rather than inherited, and what makes it necessary is that the table is shared rather
-		// than the moment this line runs at. Every value below is left standing by whoever wrote it
-		// last and is put back by nothing in between: from the head of the frame, where a place with
-		// a begin or a prepare reaches this, that is the previous frame's shadow map, drawn at the
-		// tail of it under the forward window; from the deferred stage, where a place with none of
-		// the three still reaches it, that is this frame's sky, terrain and entities. The one flip
-		// this frame makes between the two ranges puts itself back, dispatchShadowCompute saying
-		// why. Every pass of the chain draws into a target the game rasterised under a reversed Z,
-		// whichever it was.
+		if (start >= end) {
+			return;
+		}
 		this.values.convention(ClipSpace.REVERSED);
 
 		// The same, and for a sharper reason: renderStage is in the table a full screen pass shares
@@ -3056,10 +3060,14 @@ public final class PackChain {
 		this.values.passColour(null);
 		this.values.projection(null);
 
-		try (GpuBufferSlice.MappedView view = this.block.currentBuffer().map(false, true)) {
+		int offset = this.programs.get(start).uniformOffset();
+		PackPass last = this.programs.get(end - 1);
+		int length = last.uniformOffset() + last.uniformSize() - offset;
+		try (GpuBufferSlice.MappedView view = this.block.currentBuffer().slice(offset, length).map(false, true)) {
 			ByteBuffer data = view.data();
-			for (PackPass pass : this.programs) {
-				data.position(pass.uniformOffset());
+			for (int i = start; i < end; ++i) {
+				PackPass pass = this.programs.get(i);
+				data.position(pass.uniformOffset() - offset);
 				pass.write(Std140Builder.intoBuffer(data), this.values.world());
 			}
 		}

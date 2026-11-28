@@ -1268,7 +1268,7 @@ final class ColorTargets {
 	 */
 	GpuTextureView packView(PackImages.Image image) {
 		if (image.live()) {
-			return GameImages.held(PackImages.location(image.texture().path()));
+			return GameImages.held(image.reference());
 		}
 
 		TargetSurface surface = this.packSurfaces.get(image);

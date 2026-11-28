@@ -797,6 +797,9 @@ public final class GlslTranslator {
 				EngineDefines.table(EngineDefines.machine()), inputs, bound, alphaTest, coverage,
 				program, volumes);
 		translator.rewrite();
+		if (stage == ProgramStage.GEOMETRY) {
+			translator.takeDepthConv();
+		}
 
 		return new Stage(translator);
 	}
@@ -1178,7 +1181,7 @@ public final class GlslTranslator {
 
 		return new TranslatedUnit(this.unit.entry(), this.stage,
 				emitter.header(block, samplers, varyings, shadowed) + body(shadowed) + "\n"
-						+ emitter.wrapper(varyings, shadowed), notes(),
+						+ emitter.wrapper(varyings, shadowed) + emitter.geometryFooter(varyings), notes(),
 				List.copyOf(this.drawBuffers), List.copyOf(block), List.copyOf(samplers));
 	}
 
@@ -4322,13 +4325,8 @@ public final class GlslTranslator {
 	 * which no vertex stage in the corpus does, and the header is already where code of ours is
 	 * written.
 	 * <p>
-	 * The depth conversion is for vertex stages only. A geometry stage writes {@code gl_Position}
-	 * once per {@code EmitVertex}, so an epilogue would land in the wrong place, and a program
-	 * carrying both has the conversion done before the geometry stage reads the position back.
-	 * The corpus writes one geometry stage, iterationT's, and it passes
-	 * {@code gl_in[i].gl_Position} through untouched, so the converted depth reaches the rasteriser
-	 * as this engine wants it. A stage that did arithmetic on the depth it reads back would be
-	 * working in the reversed volume rather than the OpenGL one the pack was written against.
+	 * With a native geometry stage the vertex epilogue leaves positions in pack clip space.
+	 * The geometry stage converts each emitted vertex, including additional primitives.
 	 * <p>
 	 * A fragment stage is wrapped for two reasons, the alpha test and the coverage mask, decided in
 	 * {@link #planAlphaEpilogue} and {@link #planCoverage}. The same wrapping argument holds and the

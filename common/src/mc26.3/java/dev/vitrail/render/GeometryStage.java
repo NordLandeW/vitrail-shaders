@@ -7,6 +7,12 @@ import dev.vitrail.pack.model.ProgramStage;
 import dev.vitrail.Vitrail;
 
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.ShaderSource;
+import com.mojang.renderpearl.api.pipeline.ShaderType;
+import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
+import com.mojang.renderpearl.backend.api.SpvModule;
+import com.mojang.renderpearl.frontend.shaders.GlslCompiler;
+import com.mojang.renderpearl.util.ShaderCompileException;
 import net.minecraft.client.renderer.ShaderDefines;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.Shaderc;
@@ -15,79 +21,61 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 
-/**
- * The geometry stage a pack ships between the two the engine builds every draw from.
- * <p>
- * <strong>The 26.3 half binds no geometry stage, on any device.</strong> On 26.2 the stage travelled
- * the game's compiler road beside the other two, through hooks on {@code GlslCompiler} and the
- * layout it built. 26.3 rewrote that road around a pipeline builder that names exactly a vertex
- * and a fragment stage, links them by location and writes a descriptor layout visible to those
- * two alone; carrying a third stage through it is its own piece of work and it is not done yet.
- * <p>
- * What is kept is the road a device without the {@code geometryShader} feature takes on 26.2,
- * which every Mac takes on either game: a stage that only hands each corner of a triangle on is
- * folded into the fragment stage after it, and any other program shipping a geometry stage is set
- * aside with a line naming it, rather than drawn with its middle stage missing. So iterationT's
- * terrain draws here as it does on a Mac, and its sun and moon stay with the game.
- */
+/** Geometry modules of pack pipelines, compiled and owned alongside RenderPearl's other stages. */
 public final class GeometryStage {
 
-	/** Whether the device offered the feature, which this half reads only to say it in the log. */
+	private static final Map<RenderPipeline, String> SOURCES =
+			Collections.synchronizedMap(new WeakHashMap<>());
 	private static volatile boolean served;
 
 	private GeometryStage() {
 	}
 
-	/** Answered once the device is created: whether it can run a geometry stage at all. */
 	public static void serve(boolean answer) {
 		served = answer;
 	}
 
-	/**
-	 * Files a program's geometry stage where the full screen road would bind it. That road binds
-	 * none on this game, so a program shipping one is set aside.
-	 *
-	 * @return false where the program ships a geometry stage and has to be set aside
-	 */
-	public static boolean note(RenderPipeline pipeline, String path, PackProgram.Loaded loaded) {
-		if (loaded.program().stages().get(ProgramStage.GEOMETRY) == null) {
-			return true;
+	public static void configure(RenderPipeline.Builder builder, PackProgram.Loaded loaded) {
+		if (served && loaded.program().stages().containsKey(ProgramStage.GEOMETRY)) {
+			builder.withShaderDefine("VITRAIL_NATIVE_GEOMETRY");
 		}
-
-		Vitrail.logger().error("{} ships a geometry stage, which this engine does not bind on "
-				+ "Minecraft 26.3 yet, so the program is set aside rather than drawn without it", path);
-
-		return false;
 	}
 
-	/**
-	 * The fragment stage a geometry program is to be compiled with: its own where it ships no
-	 * geometry stage, the geometry stage folded into it where that stage only hands each corner on,
-	 * and null where the program has to be set aside.
-	 */
-	public static @Nullable String fragment(RenderPipeline pipeline, String path,
-			PackProgram.Loaded loaded) {
+	public static boolean note(RenderPipeline pipeline, String path, PackProgram.Loaded loaded) {
+		TranslatedUnit geometry = loaded.program().stages().get(ProgramStage.GEOMETRY);
+		if (geometry == null) {
+			return true;
+		}
+		if (!served) {
+			Vitrail.logger().error("{} requires a geometry shader unavailable on this device", path);
+			return false;
+		}
+		SOURCES.put(pipeline, geometry.text());
+		return true;
+	}
+
+	public static @Nullable String fragment(RenderPipeline pipeline, String path, PackProgram.Loaded loaded) {
 		String fragment = loaded.program().stages().get(ProgramStage.FRAGMENT).text();
-		TranslatedUnit unit = loaded.program().stages().get(ProgramStage.GEOMETRY);
-		if (unit == null) {
+		TranslatedUnit geometry = loaded.program().stages().get(ProgramStage.GEOMETRY);
+		if (geometry == null) {
+			return fragment;
+		}
+		if (served) {
+			SOURCES.put(pipeline, geometry.text());
 			return fragment;
 		}
 
-		GeometryFold.Result fold = fold(pipeline, path, unit.text(), fragment);
+		GeometryFold.Result fold = fold(pipeline, path, geometry.text(), fragment);
 		if (!fold.folded()) {
-			Vitrail.logger().error("{} ships a geometry stage, which this engine does not bind on "
-					+ "Minecraft 26.3 yet{}, and the stage {}, so the program is set aside rather "
-					+ "than drawn without it", path,
-					served ? "" : " nor could this device run", fold.refusal());
-
+			Vitrail.logger().error("{} requires an unavailable geometry shader and the stage {}", path, fold.refusal());
 			return null;
 		}
-
-		Vitrail.logger().info("{} ships a geometry stage; the stage only hands each corner on, so it "
-				+ "is folded into the fragment stage", path);
-
 		return fold.fragment();
 	}
 
@@ -148,23 +136,57 @@ public final class GeometryStage {
 		}
 	}
 
-	/** Files a rebuilt variant beside its base. Nothing is filed on this game. */
 	public static void noteBeside(RenderPipeline variant, RenderPipeline base) {
-		// Nothing to carry: no geometry stage is bound, so no variant owes one.
+		String source = SOURCES.get(base);
+		if (source != null) {
+			SOURCES.put(variant, source);
+		}
 	}
 
-	/** Whether any program of the session filed a geometry stage, which none does on this game. */
-	public static boolean noted() {
-		return false;
+	public static boolean isUnit(String name) {
+		return name.startsWith(Vitrail.MOD_ID + ":") && name.endsWith("/geometry.gsh");
 	}
 
-	/** Whether the calling thread is compiling a geometry stage, which none does on this game. */
-	public static boolean compiling() {
-		return false;
+	public static @Nullable SpvModule append(RenderPipeline pipeline, GlslCompiler compiler,
+			ShaderSource provider, List<BackendRenderPipeline.CreateInfo.Shader> stages)
+			throws ShaderCompileException {
+		String source = SOURCES.get(pipeline);
+		if (source == null) {
+			return null;
+		}
+		String name = Vitrail.MOD_ID + ":" + pipeline.getLocation().toDebugFileName() + "/geometry.gsh";
+		SpvModule geometry = compiler.compileToSpv(name, source, ShaderType.VERTEX,
+				pipeline.getShaderDefines(), provider);
+		stages.add(new BackendRenderPipeline.CreateInfo.Shader(name, "main", geometry));
+		return geometry;
 	}
 
-	/** Called when the client shuts down. */
+	/** The outermost dimension of a geometry input indexes the incoming primitive's vertices. */
+	public static void linkInputs(List<SpvModule.Reflection.InterfaceVariable> outputs,
+			List<SpvModule.Reflection.InterfaceVariable> inputs, String name) throws ShaderCompileException {
+		Map<String, SpvModule.Reflection.InterfaceVariable> written = new HashMap<>();
+		outputs.forEach(output -> written.put(output.name(), output));
+		for (var input : inputs) {
+			var output = written.get(input.name());
+			if (output == null) {
+				throw new ShaderCompileException(name + " has no vertex output for geometry input " + input.name());
+			}
+			var from = output.type();
+			var to = input.type();
+			if (from.baseType() != to.baseType() || from.vectorSize() != to.vectorSize()
+					|| from.arrayDimensions() + 1 != to.arrayDimensions()) {
+				throw new ShaderCompileException(name + " has incompatible geometry input " + input.name());
+			}
+			for (int i = 0; i < from.arrayDimensions(); i++) {
+				if (from.arrayLength(i) != to.arrayLength(i)) {
+					throw new ShaderCompileException(name + " has incompatible array input " + input.name());
+				}
+			}
+			input.location(output.location());
+		}
+	}
+
 	public static void close() {
-		// Holds nothing between loads.
+		SOURCES.clear();
 	}
 }

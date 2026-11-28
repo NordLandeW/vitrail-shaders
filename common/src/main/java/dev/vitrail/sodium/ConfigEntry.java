@@ -180,7 +180,7 @@ public final class ConfigEntry implements ConfigEntryPoint {
 		options.registerOptionOverlay(FILTERING,
 				builder.createEnumOption(FILTERING, TextureFilteringMethod.class)
 						.setAllowedValuesProvider(
-								state -> TerrainDraw.asked() ? WITHOUT_RGSS : EVERY_METHOD,
+								state -> TerrainDraw.allowsRgss() ? EVERY_METHOD : WITHOUT_RGSS,
 								ConfigState.UPDATE_ON_REBUILD));
 	}
 

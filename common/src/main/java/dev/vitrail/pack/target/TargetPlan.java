@@ -1284,6 +1284,12 @@ public final class TargetPlan {
 		}
 
 		if (!draft.computes.isEmpty()) {
+			List<String> setup = draft.computes.stream()
+					.filter(name -> ProgramNames.familyOf(name).equals("setup") && ProgramNames.computeLetter(name).isEmpty())
+					.toList();
+			if (!setup.isEmpty()) {
+				notes.add("compute programs dispatched on initialization and resize: " + setup);
+			}
 			List<String> shadow = draft.computes.stream()
 					.filter(name -> ProgramNames.shadowComposite(ProgramNames.familyOf(name)))
 					.toList();
@@ -1319,7 +1325,7 @@ public final class TargetPlan {
 					.filter(name -> ProgramNames.computeBase(name).isPresent())
 					.toList();
 			List<String> other = draft.computes.stream()
-					.filter(name -> !shadow.contains(name) && !alone.contains(name)
+					.filter(name -> !setup.contains(name) && !shadow.contains(name) && !alone.contains(name)
 							&& !chained.contains(name) && !finals.contains(name)
 							&& !orphaned.contains(name))
 					.toList();

@@ -27,6 +27,9 @@ import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexE
  */
 public interface TerrainVertex {
 
+	/** Spare bit in the local X byte. Light markers use zero mid-block displacement. */
+	int LIGHT_MARKER = 0x80;
+
 	/** The packed block id, nought when nothing wrote one. */
 	int vitrailBlockId();
 

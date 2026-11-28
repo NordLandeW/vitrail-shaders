@@ -143,6 +143,7 @@ public final class PackValues {
 				values.state.directives().shadowDepthMipmap(1));
 		values.state.endFlashShadows(properties.endFlashShadows(settings.globalDefines(options)));
 		values.state.oldHandLight(properties.oldHandLight(settings.globalDefines(options)));
+		values.state.packTextureFiltering = properties.declares("TEXTURE_FILTERING");
 		values.skyElements = properties.skyElements(settings.globalDefines(options));
 		values.weather = properties.weather(settings.globalDefines(options));
 		values.rainDepth = properties.rainDepth(settings.globalDefines(options));
@@ -168,7 +169,8 @@ public final class PackValues {
 		// all its declarations in one conditional and keeps a fifth of them under the #else, so a
 		// reading with an empty table measures a different pack.
 		FaceShading.install(properties.oldLighting(settings.globalDefines(options)));
-		BlockStateIds.install(BlockIds.read(source, settings.globalDefines(options)));
+		BlockStateIds.install(BlockIds.read(source, settings.globalDefines(options)),
+				properties.voxelizeLightBlocks(settings.globalDefines(options)));
 		PackNameIds.install(
 				NameIds.read(source, settings.globalDefines(options), NameIds.Kind.ENTITY),
 				NameIds.read(source, settings.globalDefines(options), NameIds.Kind.ITEM));
@@ -658,6 +660,10 @@ public final class PackValues {
 	/** What a block is written from. The same object every frame, refilled by {@link #advance()}. */
 	public WorldState world() {
 		return this.state;
+	}
+
+	boolean packTextureFiltering() {
+		return this.state.packTextureFiltering;
 	}
 
 	/**

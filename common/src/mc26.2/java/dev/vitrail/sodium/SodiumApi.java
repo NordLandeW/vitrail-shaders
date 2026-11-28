@@ -19,6 +19,12 @@ public final class SodiumApi {
 	private SodiumApi() {
 	}
 
+	/** Restore the camera's indirect commands after preparing the light's batches. */
+	public static void restoreCameraBatches(SodiumWorldRenderer renderer, ChunkRenderMatrices matrices,
+			Vec3 camera) {
+		// This Sodium version prepares each batch inside the draw.
+	}
+
 	/**
 	 * Draws one group of chunk layers for the light's walk, inside {@code TerrainDraw.shadowPass}.
 	 * On this game Sodium opens the render pass itself, one per terrain pass of the group, and the

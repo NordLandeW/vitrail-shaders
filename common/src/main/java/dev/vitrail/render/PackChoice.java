@@ -11,7 +11,6 @@ import dev.vitrail.pack.option.OptionValue;
 import dev.vitrail.pack.option.SettingSet;
 import dev.vitrail.pack.source.OpenedPack;
 import dev.vitrail.pack.source.ShaderPackSource;
-import dev.vitrail.pack.target.PackDirectives;
 import dev.vitrail.pack.texture.CustomImages;
 import dev.vitrail.pack.texture.CustomStorage;
 import dev.vitrail.render.pbr.PbrAtlases;
@@ -348,18 +347,7 @@ public final class PackChoice {
 			// that wrote what that message told it to would be refused here on a name this engine
 			// serves. ShaderProperties.declares already reads the same lists that way.
 			Set<String> served = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-			served.addAll(List.of("BLOCK_EMISSION_ATTRIBUTE", "COMPUTE_SHADERS", "CUSTOM_IMAGES",
-					"ENTITY_TRANSLUCENT", PackDirectives.HIGHER_SHADOWCOLOR, "SSBO",
-					"SEPARATE_HARDWARE_SAMPLERS"));
-			// The one name of the list the DEVICE answers for rather than the engine, and Iris makes
-			// the same call on the same ground: its own flag is usable only where the driver parts
-			// the blend state of one attachment from the next (features/FeatureFlags.java:15). Ours
-			// is asked for at device creation and the answer is what a pipeline can really be built
-			// with, so a machine without it refuses the pack instead of drawing it with one function
-			// where the pack wrote two.
-			if (BufferBlending.served()) {
-				served.add("PER_BUFFER_BLENDING");
-			}
+			served.addAll(EngineDefines.supportedFeatures(BufferBlending.served()));
 
 			required.removeIf(served::contains);
 

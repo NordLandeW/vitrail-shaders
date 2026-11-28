@@ -1,0 +1,81 @@
+# Shader pack correctness on 26.2 and 26.3
+
+## iterationRP Alpha 0.8.22
+
+The original 26.3 Fabric capture contained 26 distinct RGB colours on its first frame.
+Iris 1.11.7 rendered the pool, pillars and sky in the same world. Two independent
+failures explained the Vitrail image. RenderPearl linked vertex directly to fragment
+even when the pack needed a geometry stage. The fullscreen compatibility shader
+also read explicitly declared `vaPosition` and `vaUV0` from constant inputs. This
+collapsed the triangles in the passes that assemble the final image.
+
+26.3 now compiles, links and binds a native geometry module on supporting devices.
+Resource visibility includes the stage and each emitted vertex receives the clip
+depth conversion. The fullscreen shaders receive the quad's positions and texture
+coordinates. Resource names such as `minecraft:textures/atlas/blocks_s.png` resolve
+to the live stitched PBR atlas. On 26.2 the existing native geometry path shares
+the corrected shader translation.
+
+With the saved pack options and SPBR, both game versions submitted the terrain
+and shadow draws and captured 64 consecutive frames of the same recognizable
+scene on Fabric. A corrected 26.3 frame contains about 26,400 distinct RGB colours.
+That count detects the original collapse. It does not assess material accuracy.
+The offline linker and SPIR-V validator covered 262 Overworld program cases
+across both game versions, both packs and their default and saved options.
+
+## Complementary Unbound r5.9.3
+
+The saved preset enables world-space reflections, colored lighting at 512,
+detail quality 3 and SPBR. The renderer now draws terrain and entities from
+the light's visibility tree before shadow compute and prepare. Sodium keeps
+separate section lists and draw batches for the camera and light. Restoring
+the camera state also restores its prepared GPU commands on 26.3.
+
+The following 26.3 Fabric captures compare Vitrail on Vulkan and Iris 1.11.7 on
+OpenGL on the same RTX 5080. Daylight, weather and the camera path were fixed.
+The reflection metric is the mean absolute difference per RGB channel between
+adjacent frames in the selected area, expressed in 8-bit levels.
+
+| Capture | Iris | Vitrail |
+| --- | --- | --- |
+| Five block-boundary crossings in 240 frames at 640 by 360, reflection change at the crossing, 95th percentile | 1.028 | 1.109 (1.216 on the previous build) |
+| Five crossings at 2562 by 1442 with full PNG readback, same statistic at the crossing | 3.512 | 3.367 |
+| Turn through 65 degrees, registered pillar region while moving, 95th percentile over 24 matched pairs | 6.145 | 5.739 |
+| Five waterline crossings in 240 native-resolution frames, numbered from zero | 34, 69, 130, 165, 226 | 34, 69, 130, 165, 226 |
+
+A further 26.3 run used a copy of a 32-chunk modpack world at its saved riverbank
+position and native 2562 by 1442 resolution. Among 119 adjacent pairs of reduced
+images, the far-bank reflection crop's 95th-percentile changes were 2.55 on the
+installed build, 3.26 on the updated build and 2.96 on Iris. Median frame intervals
+were 83, 104 and 108 ms respectively. This capture did not isolate a repeated flash.
+
+Full-resolution PNG recording lengthened frame intervals. Waterline images were
+reduced to one quarter of the dimensions after rendering to limit this overhead.
+The fixed 640 by 360 scene also ran for 64 frames on 26.2. These runs cover the
+listed motion and immersion events. Reproduction in another world needs the camera
+pose, pack options and an event frame for comparison. [Multi-frame fixtures](temporal-tests.md)
+
+## Pack features
+
+* `setup*.csh` runs on initialization and after render-target resize. A GPU
+  counter advanced once at 640 by 360, once at 800 by 450 and once on return
+  to the original size, identically on Vitrail and Iris.
+* Pack selection and preprocessing use a shared feature list. Shader source
+  receives `IRIS_FEATURE_*` for supported, optionally declared features.
+  `mc_chunkFade` reads Sodium's per-section timing data. A test shader observed
+  newly loaded sections, fully visible sections and the shadow fallback.
+* `voxelizeLightBlocks` adds invisible vertices carrying the material ID and
+  light emission to the chunk mesh. In a saved section, a GPU probe read the
+  configured ID 4242, emission 12 and zero mid-block displacement on both renderers.
+  Placing the light after frame 16 made it visible on frame 20 in both runs.
+  Removing it after frame 65 cleared the marker on frames 68 and 70 respectively.
+
+## Outstanding coverage and implementation
+
+| Feature or case | Required check |
+| --- | --- |
+| Graphics `shadowcomp*` programs and shadow-colour ping-pong | Draw distinct values into both halves, sample each flip, then check mip levels and interleaved compute. Both target packs use other stages for their graphics. [Shadow composite programs](https://shaders.properties/current/reference/programs/shadow_comp/) |
+| Tessellation control and evaluation | Link patch interfaces, set the patch topology, compare a displaced silhouette and gate the feature on device support. Neither target pack uses tessellation. |
+| Scaled geometry attachments, raw 1D and rectangle textures, animated PBR | Read back the dimensions, filtered samples and mip levels after resize. Match each animated PBR frame to its albedo. |
+| Distant Horizons shadows | Exercise an off-camera distant caster and a separate distant water draw under a pack with `dh_shadow`. |
+| Loader and lifecycle coverage | The Fabric and NeoForge Gradle builds cover both game versions. The recorded client runs use Fabric. Live NeoForge, other GPU vendors, dimension changes and in-world resource or pack reload need their own captures. |

@@ -1,0 +1,170 @@
+package dev.vitrail.fixture;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Test-only Fabric mod. Each screenshot and pose belongs to one completed world render. */
+public final class FrameCapture {
+	private static final int FRAMES = Integer.getInteger("fixture.count", 240);
+	private static final int STRIDE = Integer.getInteger("fixture.downsample", 1);
+	private static final double GROUND = Double.parseDouble(System.getProperty("fixture.ground", "100"));
+	private static final int[] CROP = crop(System.getProperty("fixture.crop"));
+	private static final String SCENE = System.getProperty("fixture.scene", "static");
+	private static final AtomicInteger SAVED = new AtomicInteger();
+	private static final Map<Integer, List<String>> EVENTS = new HashMap<>();
+	private static volatile boolean ready;
+	private static boolean requested;
+	private static boolean done;
+	private static int render;
+	private static int warmup;
+	private static int captured;
+	private static long start;
+
+	private FrameCapture() {}
+
+	public static void afterWorld(Minecraft game) {
+		int id = ++render;
+		var server = game.getSingleplayerServer();
+		if (done || server == null || game.player == null) {
+			return;
+		}
+		Path directory = game.gameDirectory.toPath().resolve("capture");
+		if (!requested) {
+			requested = true;
+			server.execute(() -> {
+				try {
+					List<String> setup = Files.readAllLines(directory.resolve("commands.txt"));
+					if (setup.stream().anyMatch(line -> line.startsWith("fill "))) {
+						for (int x = -1; x <= 2; x++) {
+							for (int z = -1; z <= 2; z++) {
+								server.overworld().getChunk(x, z);
+							}
+						}
+					}
+					Path events = directory.resolve("events.txt");
+					if (Files.isRegularFile(events)) {
+						for (String line : Files.readAllLines(events)) {
+							if (line.isBlank()) continue;
+							String[] event = line.strip().split("\\s+", 2);
+							EVENTS.computeIfAbsent(Integer.parseInt(event[0]), k -> new ArrayList<>()).add(event[1]);
+						}
+					}
+					for (String command : setup) {
+						server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command);
+					}
+					ready = true;
+				} catch (IOException ex) {
+					throw new UncheckedIOException(ex);
+				}
+			});
+		}
+		if (!ready || game.gui.screen() != null) {
+			return;
+		}
+		if (start == 0) {
+			start = System.nanoTime();
+		}
+		if (++warmup < 120 || System.nanoTime() - start < 7_000_000_000L) {
+			pose(game, 0);
+			return;
+		}
+		if (captured == FRAMES) {
+			if (SAVED.get() == FRAMES) {
+				write(directory.resolve("complete.txt"), FRAMES + " consecutive world renders\n");
+				done = true;
+				game.stop();
+			}
+			return;
+		}
+		var camera = game.gameRenderer.mainCamera();
+		var eye = camera.position();
+		var target = game.gameRenderer.mainRenderTarget();
+		write(directory.resolve("poses.csv"), String.format(Locale.ROOT,
+				"%d,%.5f,%.5f,%.5f,%d,%.4f,%.4f,%d,%d%n", id, eye.x, eye.y, eye.z,
+				System.nanoTime(), camera.yRot(), camera.xRot(), target.width, target.height));
+		Path file = directory.resolve("frame_" + id + ".png");
+		Screenshot.takeScreenshot(target, image -> {
+			try (image) {
+				if (CROP != null || STRIDE > 1) {
+					int x = CROP == null ? 0 : CROP[0];
+					int y = CROP == null ? 0 : CROP[1];
+					int width = CROP == null ? image.getWidth() : CROP[2];
+					int height = CROP == null ? image.getHeight() : CROP[3];
+					if (x > image.getWidth() - width || y > image.getHeight() - height) {
+						throw new IllegalArgumentException("fixture.crop outside the captured render");
+					}
+					try (NativeImage sample = new NativeImage(Math.max(1, width / STRIDE),
+							Math.max(1, height / STRIDE), false)) {
+						image.resizeSubRectTo(x, y, width, height, sample);
+						sample.writeToFile(file);
+					}
+				} else {
+					image.writeToFile(file);
+				}
+				SAVED.incrementAndGet();
+			} catch (IOException ex) {
+				throw new UncheckedIOException(ex);
+			}
+		});
+		pose(game, ++captured);
+		var commands = EVENTS.get(captured);
+		if (commands != null) {
+			server.execute(() -> commands.forEach(command ->
+					server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command)));
+		}
+	}
+
+	private static void pose(Minecraft game, int rendered) {
+		int step = rendered % 96;
+		double t = step < 24 ? 0 : step < 40 ? (step - 23) / 16.0
+				: step < 64 ? 1 : step < 80 ? (79 - step) / 16.0 : 0;
+		switch (SCENE) {
+			case "static" -> {}
+			case "cross", "block", "control" -> {
+				double x = switch (SCENE) {
+					case "cross" -> 15.75;
+					case "block" -> 14.75;
+					default -> 15.2;
+				};
+				game.player.snapTo(x + 0.5 * t, GROUND, -4.5, 0, 9);
+			}
+			case "turn" -> game.player.snapTo(15.75, GROUND, -4.5, (float) (65 * t), 9);
+			case "waterline" -> game.player.snapTo(15.75, GROUND - 1.0 - 1.4 * t, 10.5, 0, 5);
+			case "resize" -> {
+				if (rendered == FRAMES / 3) game.getWindow().setWindowed(800, 450);
+				if (rendered == FRAMES * 2 / 3) game.getWindow().setWindowed(640, 360);
+			}
+			default -> throw new IllegalArgumentException("Unknown fixture scene " + SCENE);
+		}
+	}
+
+	private static int[] crop(String option) {
+		if (option == null) return null;
+		int[] rect = java.util.Arrays.stream(option.split(",")).mapToInt(Integer::parseInt).toArray();
+		if (rect.length != 4 || rect[0] < 0 || rect[1] < 0 || rect[2] <= 0 || rect[3] <= 0) {
+			throw new IllegalArgumentException("fixture.crop expects x,y,width,height");
+		}
+		return rect;
+	}
+
+	private static void write(Path path, String text) {
+		try {
+			Files.writeString(path, text, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+		} catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+	}
+}

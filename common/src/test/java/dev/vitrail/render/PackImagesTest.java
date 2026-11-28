@@ -3,6 +3,7 @@ package dev.vitrail.render;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import dev.vitrail.render.pbr.PbrMap;
 import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
@@ -19,6 +20,15 @@ class PackImagesTest {
 	void readsTheBlockAtlasName() {
 		assertEquals(Identifier.withDefaultNamespace("textures/atlas/blocks.png"),
 				PackImages.location("minecraft:textures/atlas/blocks.png"));
+	}
+
+	@Test
+	void resolvesMaterialSuffixAgainstTheBaseInTheSameNamespace() {
+		assertEquals(new PackImages.LiveTexture(Identifier.parse("mod:textures/atlas/blocks.png"), PbrMap.SPECULAR),
+				PackImages.LiveTexture.parse(Identifier.parse("mod:textures/atlas/blocks_s.png")));
+		assertEquals(new PackImages.LiveTexture(Identifier.parse("mod:dir.a/texture"), PbrMap.NORMALS),
+				PackImages.LiveTexture.parse(Identifier.parse("mod:dir.a/texture_n")));
+		assertNull(PackImages.LiveTexture.parse(Identifier.parse("mod:dir_s/texture.png")).material());
 	}
 
 	@Test

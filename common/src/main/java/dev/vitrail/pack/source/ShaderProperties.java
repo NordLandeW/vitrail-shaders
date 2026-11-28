@@ -123,6 +123,7 @@ public final class ShaderProperties {
 	// lines like every other directive of this file, and the note on RAIN_DEPTH says why that is
 	// what the reference does too.
 	private static final Pattern SEPARATE_AO = Pattern.compile("^\\s*separateAo\\s*=\\s*(.*)$");
+	private static final Pattern VOXELIZE_LIGHT_BLOCKS = Pattern.compile("^\\s*voxelizeLightBlocks\\s*=\\s*(.*)$");
 	// Whether the pack declares that anisotropy breaks the way it reads the block atlas. Read on the
 	// live lines and on separateAo's rule in every respect, and answered the same way.
 	private static final Pattern BREAKS_ANISOTROPY =
@@ -419,7 +420,7 @@ public final class ShaderProperties {
 		// whether the word is one or not. Left among the keys nothing reads, it would tell its
 		// author that nothing looks at a line which had just overruled the one before it.
 		Matcher separateAo = SEPARATE_AO.matcher(line);
-		if (separateAo.matches()) {
+		if (separateAo.matches() || VOXELIZE_LIGHT_BLOCKS.matcher(line).matches()) {
 			return;
 		}
 
@@ -1438,8 +1439,17 @@ public final class ShaderProperties {
 	 * expect that to end.
 	 */
 	public boolean separateAo(Map<String, String> defines) {
+		return enabled(SEPARATE_AO, defines);
+	}
+
+	/** Emit an invisible point primitive for each light block when the active preset requests it. */
+	public boolean voxelizeLightBlocks(Map<String, String> defines) {
+		return enabled(VOXELIZE_LIGHT_BLOCKS, defines);
+	}
+
+	private boolean enabled(Pattern key, Map<String, String> defines) {
 		Boolean asked = null;
-		for (Matcher line : live(SEPARATE_AO, defines)) {
+		for (Matcher line : live(key, defines)) {
 			asked = truth(line.group(1).trim());
 		}
 
@@ -1576,6 +1586,10 @@ public final class ShaderProperties {
 	 */
 	public List<String> requiredFeatures() {
 		return this.requiredFeatures;
+	}
+
+	public List<String> optionalFeatures() {
+		return this.optionalFeatures;
 	}
 
 	/**

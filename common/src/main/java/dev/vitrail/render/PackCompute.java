@@ -82,15 +82,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The pack's compute passes: the shadow computes, dispatched at the head of the frame, and the
- * computes hanging off a full screen pass, dispatched right before that pass.
- * <p>
- * The shadow computes run in the parity of the gbuffers that read what they propagate; the
- * volumes they read are the previous frame's shadow-geometry writes, one frame late like the
- * shadow map itself. Complementary's floodfill lives in {@code shadowcomp.csh}. Iris runs it
- * inside its shadow render ({@code ShadowRenderer.java:632-633}, the debug group and the
- * {@code compositeRenderer.renderAll()} under it), before its gbuffers in the SAME frame. Under
- * this engine's deferred shadow stage, the head of the frame is that moment's translation.
+ * Runs setup computes after allocation, shadow computes after this frame's light-view draw,
+ * and chained computes immediately before their fullscreen pass. The shadow geometry writes,
+ * Complementary's floodfill and the gbuffers that sample its volumes share the same frame.
  * <p>
  * The chained computes, {@code deferred4_a.csh} for {@code deferred4}, run where Iris runs them:
  * in a loop right before their pass, with a memory barrier after ({@code CompositeRenderer.java:289-300}),
@@ -127,8 +121,14 @@ final class PackCompute implements AutoCloseable {
 	/** The pattern of a colour target written as an image, {@code colorimg4} for {@code colortex4}. */
 	private static final Pattern COLOUR_IMAGE = Pattern.compile("\\bcolorimg(\\d+)\\b");
 
-	/** The shadow computes, dispatched at the head of the frame. */
+	/** The shadow computes, dispatched after shadow geometry. */
 	private final List<Pass> passes;
+	private final List<Pass> setup;
+	private int setupWidth;
+	private int setupHeight;
+
+	private static final TargetSchedule.Bound INITIAL_TARGETS =
+			new TargetSchedule.Bound("setup", List.of(), true, Set.of(), Set.of());
 
 	/**
 	 * The computes hanging off a full screen pass, by that pass, each list in letter order. Iris
@@ -156,16 +156,17 @@ final class PackCompute implements AutoCloseable {
 	/** The passes whose computes have been announced once, which is once per pass and not per frame. */
 	private final Set<String> announcedChains = new LinkedHashSet<>();
 
-	private PackCompute(List<Pass> passes, Map<String, List<Pass>> chained,
+	private PackCompute(List<Pass> passes, List<Pass> setup, Map<String, List<Pass>> chained,
 			Map<String, List<Pass>> alone, Set<Integer> storageTargets) {
 		this.passes = List.copyOf(passes);
+		this.setup = List.copyOf(setup);
 		this.chained = Map.copyOf(chained);
 		this.alone = Map.copyOf(alone);
 		this.storageTargets = Set.copyOf(storageTargets);
 	}
 
 	static PackCompute none() {
-		return new PackCompute(List.of(), Map.of(), Map.of(), Set.of());
+		return new PackCompute(List.of(), List.of(), Map.of(), Map.of(), Set.of());
 	}
 
 	/** The targets to create writable from a compute, read before the first allocation. */
@@ -235,14 +236,16 @@ final class PackCompute implements AutoCloseable {
 			UniformCatalog shadowCatalog, UniformCatalog chainCatalog, Set<String> running,
 			Set<String> passing) {
 		List<Pass> passes = new ArrayList<>();
+		List<Pass> setup = new ArrayList<>();
 		Map<String, List<Pass>> chained = new LinkedHashMap<>();
 		Map<String, List<Pass>> alone = new LinkedHashMap<>();
 		Set<Integer> storageTargets = new LinkedHashSet<>();
 		for (String name : computes) {
-			boolean shadow = ProgramNames.shadowComposite(ProgramNames.familyOf(name));
+			String family = ProgramNames.familyOf(name);
+			boolean shadow = ProgramNames.shadowComposite(family);
+			boolean initialization = family.equals("setup") && ProgramNames.computeLetter(name).isEmpty();
 			Optional<String> base = ProgramNames.computeBase(name);
-			// Setup has no moment in this frame yet. The plan already names it.
-			if (!shadow && base.isEmpty()) {
+			if (!shadow && !initialization && base.isEmpty()) {
 				continue;
 			}
 
@@ -252,8 +255,8 @@ final class PackCompute implements AutoCloseable {
 			// user's ask or by this engine refusing a sampler it cannot bind, and a final nothing
 			// draws, whose computes the reference builds with the final and never without it. The
 			// plan tells the three apart in its notes; here they take the same road.
-			boolean standalone = !shadow && passing.contains(base.get());
-			if (!shadow && !standalone && !running.contains(base.get())) {
+			boolean standalone = base.filter(passing::contains).isPresent();
+			if (!shadow && !initialization && !standalone && !running.contains(base.orElseThrow())) {
 				Vitrail.logger().warn("compute {} is not dispatched: nothing of this chain runs {}, "
 						+ "and the plan's notes say what took it out", name, base.get());
 				continue;
@@ -299,8 +302,11 @@ final class PackCompute implements AutoCloseable {
 				}
 
 				Pass pass = new Pass(compute.get(), shadow ? shadowCatalog : chainCatalog, load,
-						path, shadow ? null : base.get());
-				if (shadow) {
+						path, shadow ? null : initialization ? name : base.orElseThrow());
+				if (initialization) {
+					setup.add(pass);
+					storageTargets.addAll(colourImagesOf(compute.get()));
+				} else if (shadow) {
 					passes.add(pass);
 					Vitrail.logger().info("Loaded shadow compute {} ({})", path, sizing(compute.get()));
 				} else if (standalone) {
@@ -336,7 +342,8 @@ final class PackCompute implements AutoCloseable {
 		alone.values().forEach(list -> list.sort(
 				Comparator.comparing(pass -> ProgramNames.computeLetter(pass.name))));
 
-		return new PackCompute(passes, chained, alone, storageTargets);
+		setup.sort(Comparator.comparing(pass -> pass.name, ProgramNames.frameOrder()));
+		return new PackCompute(passes, setup, chained, alone, storageTargets);
 	}
 
 	/** The colour targets a compute names as an image, read off its translated text. */
@@ -449,6 +456,26 @@ final class PackCompute implements AutoCloseable {
 		}
 	}
 
+	boolean hasSetup() {
+		return !this.setup.isEmpty();
+	}
+
+	/** Setup observes cleared main halves and Iris's unit dispatch domain, even after a resize. */
+	void setupAfterClear(GpuDevice device, PackValues values, ColorTargets targets) {
+		if (!hasSetup() || (this.setupWidth == targets.screenWidth() && this.setupHeight == targets.screenHeight())) {
+			return;
+		}
+		values.convention(ClipSpace.REVERSED);
+		values.modelView(null, null);
+		values.projection(null);
+		values.passColour(null);
+		values.renderStage(RenderStage.NONE);
+		dispatchChain(this.setup, "setup", device.createCommandEncoder(), device, values, targets,
+				INITIAL_TARGETS, null, null, 1, 1);
+		this.setupWidth = targets.screenWidth();
+		this.setupHeight = targets.screenHeight();
+	}
+
 	void dispatch(PackValues values, ColorTargets targets) {
 		// A frame the targets refused is one no pass of the chain draws, and this dispatch runs
 		// ahead of the call that would refuse it again, and of the first call of all after a
@@ -514,7 +541,7 @@ final class PackCompute implements AutoCloseable {
 
 		if (!this.announced) {
 			this.announced = true;
-			Vitrail.logger().info("Dispatched {} shadow compute pass(es) at the head of the frame",
+			Vitrail.logger().info("Dispatched {} shadow compute pass(es) after shadow geometry",
 					this.passes.size());
 		}
 	}
@@ -538,6 +565,9 @@ final class PackCompute implements AutoCloseable {
 	 */
 	@Override
 	public void close() {
+		this.setupWidth = 0;
+		this.setupHeight = 0;
+		this.setup.forEach(Pass::close);
 		this.passes.forEach(Pass::close);
 		this.chained.values().forEach(list -> list.forEach(Pass::close));
 		this.alone.values().forEach(list -> list.forEach(Pass::close));
@@ -665,7 +695,7 @@ final class PackCompute implements AutoCloseable {
 	}
 
 	/**
-	 * Makes the floodfill {@code imageStore} visible to the next frame's gbuffers, which sample
+	 * Makes the floodfill {@code imageStore} visible to this frame's gbuffers, which sample
 	 * those volumes as {@code sampler3D}.
 	 */
 	private static void afterCompute(VkCommandBuffer commands, MemoryStack stack) {

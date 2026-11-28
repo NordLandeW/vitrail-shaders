@@ -68,7 +68,8 @@ public record OpenedPack(Path packPath, ShaderPackSource source, OptionIndex opt
 			Map<String, OptionValue> fromProfile =
 					profile.isEmpty() ? Map.of() : properties.expandProfile(profile);
 			SettingSet settings =
-					SettingSet.resolve(fromProfile, chosen, profile.isEmpty() ? "chosen" : profile);
+					SettingSet.resolve(fromProfile, chosen, profile.isEmpty() ? "chosen" : profile,
+					properties.optionalFeatures());
 
 			return new OpenedPack(packPath, source, options, properties, settings);
 		} catch (IOException | RuntimeException e) {

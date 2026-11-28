@@ -128,6 +128,10 @@ final class ConstantTextures {
 	}
 
 	/** One texel of what the absence of this material map means. */
+	static GpuTextureView flatOrNull(PbrMap map) {
+		return instance == null ? null : instance.flat(map);
+	}
+
 	GpuTextureView flat(PbrMap map) {
 		return this.flatMaps.get(map).getColorTextureView();
 	}

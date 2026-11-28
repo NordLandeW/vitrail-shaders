@@ -81,6 +81,9 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 	 */
 	private static final String COVERAGE = "ofCoverage";
 
+	private static final String CLIP_DEPTH = "gl_Position.z = " + GlslTranslator.DEPTH_CONV
+			+ ".x * gl_Position.z + " + GlslTranslator.DEPTH_CONV + ".y * gl_Position.w;";
+
 	/**
 	 * What a piece of the sky leaves in the mask instead of its own depth, which is the far plane.
 	 * <p>
@@ -143,7 +146,9 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 				case FULLSCREEN -> {
 					lines.addAll(LegacyGlsl.FULLSCREEN_ATTRIBUTES);
 					VertexPrologue.globals(this.used, this.synthesized, Map.of()).forEach((name, type) -> {
-						String element = this.coreProfile ? LegacyGlsl.fullscreenElement(name, type) : null;
+						// A compatibility-profile shader can explicitly bind the modern quad inputs.
+						String element = this.coreProfile || this.synthesized.containsKey(name)
+								? LegacyGlsl.fullscreenElement(name, type) : null;
 						lines.add(element != null
 								? "#define " + name + " " + element
 								: VertexPrologue.declaration(name, type));
@@ -335,8 +340,7 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 		// vertex writes and the fragment never mentions is accepted in silence and shifts the
 		// location of everything declared after it.
 		if (varyings.contains(GlslTranslator.FOG_COORD)) {
-			lines.add((this.stage == ProgramStage.VERTEX ? "out" : "in") + " float "
-					+ GlslTranslator.FOG_COORD + ";");
+			bridgeVarying(lines, "", "float", GlslTranslator.FOG_COORD);
 		}
 
 		// A global and not a varying, which is why it is asked of this stage's own names rather than
@@ -351,8 +355,7 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 		// is Iris's answer too: every vertex of one model part carries the same overlay coordinate,
 		// so what is interpolated between them is one value.
 		if (varyings.contains(GlslTranslator.ENTITY_COLOR)) {
-			lines.add((this.stage == ProgramStage.VERTEX ? "out" : "in") + " vec4 "
-					+ GlslTranslator.ENTITY_COLOR + ";");
+			bridgeVarying(lines, "", "vec4", GlslTranslator.ENTITY_COLOR);
 		}
 
 		// And the same rule again for the three identifiers, with the qualifier the language demands
@@ -361,8 +364,7 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 		// (EntityPatcher.java:159).
 		for (String identifier : GlslTranslator.ENTITY_IDS) {
 			if (varyings.contains(identifier)) {
-				lines.add("flat " + (this.stage == ProgramStage.VERTEX ? "out" : "in") + " int "
-						+ identifier + ";");
+				bridgeVarying(lines, "flat ", "int", identifier);
 			}
 		}
 
@@ -470,7 +472,76 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 		// not meet today. They are ordered anyway rather than left to that argument holding.
 		this.owedOutputs.forEach((name, qualified) -> lines.add(outDeclaration(name, qualified)));
 
+		if (this.stage == ProgramStage.GEOMETRY) {
+			lines.add("#ifdef VITRAIL_NATIVE_GEOMETRY");
+			List<String> forwarded = geometryForwarded(varyings);
+			lines.add("void of_ForwardGeometry(int corner);");
+			// Entity IDs and overlays are constant on each primitive. Fog interpolates, so a
+			// pass-through vertex takes its own corner regardless of the pack's emission order.
+			String corner = forwarded.contains(GlslTranslator.FOG_COORD)
+					? "int ofCorner = 0; for (int i = 1; i < gl_in.length(); ++i)"
+							+ " if (all(equal(gl_in[i].gl_Position, gl_Position))) ofCorner = i; "
+					: "const int ofCorner = 0; ";
+			lines.add("#define EmitVertex() do { vec4 of_EmitPosition = gl_Position; " + corner
+					+ "of_ForwardGeometry(ofCorner); " + CLIP_DEPTH
+					+ " EmitVertex(); gl_Position = of_EmitPosition; } while (false)");
+			for (String name : forwarded) {
+				if (!name.equals(GlslTranslator.FOG_COORD)) {
+					lines.add("#define " + name + " ofVertex_" + name + "[0]");
+				}
+			}
+			lines.add("#endif");
+		}
+
 		return String.join("\n", lines) + "\n";
+	}
+
+	private List<String> geometryForwarded(Set<String> varyings) {
+		List<String> names = new ArrayList<>(GlslTranslator.ENTITY_IDS);
+		names.add(GlslTranslator.ENTITY_COLOR);
+		if (!this.used.contains(GlslTranslator.FOG_COORD)) {
+			names.add(GlslTranslator.FOG_COORD);
+		}
+		names.retainAll(varyings);
+		return names;
+	}
+
+	/** Index per-vertex inputs only after the pack has declared the geometry input primitive. */
+	String geometryFooter(Set<String> varyings) {
+		if (this.stage != ProgramStage.GEOMETRY) {
+			return "";
+		}
+		List<String> forwarded = geometryForwarded(varyings);
+		List<String> lines = new ArrayList<>();
+		lines.add("#ifdef VITRAIL_NATIVE_GEOMETRY");
+		for (String name : forwarded) {
+			lines.add("#undef " + name);
+		}
+		lines.add("void of_ForwardGeometry(int corner) {");
+		for (String name : forwarded) {
+			lines.add(name + " = ofVertex_" + name + "[corner];");
+		}
+		lines.add("}");
+		lines.add("#endif");
+		return String.join("\n", lines) + "\n";
+	}
+
+	/** Distinct vertex and geometry outputs let the native linker pair both boundaries by name. */
+	private void bridgeVarying(List<String> lines, String interpolation, String type, String name) {
+		if (this.stage == ProgramStage.GEOMETRY) {
+			lines.add("#ifdef VITRAIL_NATIVE_GEOMETRY");
+			lines.add(interpolation + "in " + type + " ofVertex_" + name + "[];");
+			lines.add(interpolation + "out " + type + " " + name + ";");
+			lines.add("#endif");
+		} else {
+			if (this.stage == ProgramStage.VERTEX) {
+				lines.add("#ifdef VITRAIL_NATIVE_GEOMETRY");
+				lines.add("#define " + name + " ofVertex_" + name);
+				lines.add("#endif");
+			}
+			String direction = this.stage == ProgramStage.VERTEX ? "out" : "in";
+			lines.add(interpolation + direction + " " + type + " " + name + ";");
+		}
 	}
 
 	/**
@@ -528,9 +599,7 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 				+ this.splits.matrixEpilogue()
 				+ this.splits.structEpilogue()
 				+ this.splits.arrayEpilogue()
-				+ (this.depthEpilogue ? " gl_Position.z = " + GlslTranslator.DEPTH_CONV
-						+ ".x * gl_Position.z + " + GlslTranslator.DEPTH_CONV
-						+ ".y * gl_Position.w;" : "")
+				+ (this.depthEpilogue ? "\n#ifndef VITRAIL_NATIVE_GEOMETRY\n" + CLIP_DEPTH + "\n#endif\n" : "")
 				+ (this.alphaEpilogue
 						? " " + this.alphaTest.discard(outputName(0, shadowed) + ".a")
 						: "")

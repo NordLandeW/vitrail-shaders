@@ -39,65 +39,19 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 
 /**
- * Draws the chunk renderer once more, at the very end of the frame, into the shadow map the next
- * frame will read.
- * <p>
- * The stage stands at the end of a frame and not at its top, and that placement is the culling
- * design. The world is walked a second time for the light, under the shape
- * {@link ShadowCullFrustum} chooses for it. <strong>The walk is the light's own</strong>: it is
- * Sodium's synchronous traversal of every built section, under the light's frustum alone, with no
- * occlusion and no fog, so nothing the camera can or cannot see decides what the map holds. What
- * it reuses is the CONTAINERS: {@code ChunkRenderList} is one persistent object per region, so
- * there is nothing to save and restore, only an order to respect. Advancing the frame counter first
- * is what lets the second walk of a frame reset those lists instead of overflowing them, and raising
- * {@code needsRenderListUpdate} afterwards is what makes the camera's walk at the top of the next
- * frame take them back. One extra walk per frame, no bookkeeping.
- * <p>
- * The one thing the walk leaves behind for the length of the stage is the occlusion tree Sodium
- * answers visibility questions from, which is the light's after the walk and the camera's before
- * it. The entities are gathered AFTER the walk for that reason: Sodium's entity culling asks that
- * tree, and asked before the walk it drops every caster whose sections the camera's walk did not
- * reach, a mob behind the player first of all (spared: a box touching a section with no geometry,
- * a glowing or named mob, a huge one). Iris extracts its entities inside its shadow scope, where
- * that tree is never the camera's ({@code shadows/ShadowRenderer.java:549}, the swap at
- * {@code compat/sodium/mixin/MixinRenderSectionManagerShadow.java:150}).
- * <p>
- * <strong>The price is that the shadows are one frame late</strong>, drawn with this frame's sun for
- * the next frame's picture. That is a deliberate divergence from Iris, which culls, draws and reads
- * within one frame at the cost of restoring every piece of walk state it touched; a design this
- * project measured three failed attempts against. A sub-frame of sun motion is invisible - but only
- * the sun is allowed to be late, and the camera is not: the map is drawn around wherever the camera
- * stood on this frame, and the next frame measures its own player space from somewhere else. That
- * difference is put back where the pair is published, {@code ViewMatrices}, and without it every
- * shadow in the picture sits one frame of camera motion out of place.
- * <p>
- * Nothing of the draw itself is ours. {@code drawChunkLayer} is Sodium's own public entry; what
- * changes is that our two mixins answer differently while {@link TerrainDraw#shadowPass} holds its
- * flag, so the pipeline is the pack's {@code shadow} program and the render pass is opened on the
- * shadow map. The geometry, the regions and the push constants stay exactly where they were, which
- * is the only way to touch the most internal code Sodium has under a licence this project may not
- * copy from. Sodium for 26.3 takes the pass from its caller instead of opening it, so there the
- * pass is opened by {@link SodiumApi}, on the same descriptor the mixin would have handed back.
- * <p>
- * <strong>The matrices handed over are the camera's, deliberately, and they are not what the shadow
- * is drawn with.</strong> They go into Sodium's own {@code u_Globals}, which our programs never
- * read: they take their matrices from their own block, where the shadow pair is. Handing the shadow
- * pair here would leave that uniform holding the light's view for any chunk pass the pack does not
- * serve, and the game's own shader would then draw it from the sun.
+ * Renders the current frame's shadow map before camera terrain. Sodium's synchronous visibility
+ * traversal supplies a light-view tree for terrain, entities and block entities. Camera and light
+ * share uploaded geometry but retain independent section lists and draw batches.
  */
 public final class ShadowTerrain {
 
-	/** The frame's own model view, taken where the frame graph was handed it. */
-	private static final Matrix4f MODEL_VIEW = new Matrix4f();
+	private static final ThreadLocal<Boolean> LIGHT_WALK = new ThreadLocal<>();
+	private static int lightFrame;
 
 	/** Scratch for the light's cull matrix, one per process rather than one per frame. */
 	private static final Matrix4f LIGHT = new Matrix4f();
-
-	/** The same, for the camera's volume and the light's direction the walk's shape is built from. */
 	private static final Matrix4f CAMERA = new Matrix4f();
 	private static final Vector3f LIGHT_VECTOR = new Vector3f();
-
-	private static Vec3 camera;
 
 	/**
 	 * The block table the cull was last measured against, or -1 for none. Counted rather than
@@ -110,7 +64,7 @@ public final class ShadowTerrain {
 	 * What the last walk for the light kept, drew and measured against, held for the F3 line.
 	 * <p>
 	 * Held rather than asked for where it is shown, because by then the render lists belong to the
-	 * camera again: this stage walks at the END of a frame and hands them straight back, so a count
+	 * camera again. This stage restores its lists before camera terrain starts, so a count
 	 * taken from the overlay would be the camera's under a shadow heading. Iris holds the same thing
 	 * for the same reason, a string taken inside its shadow scope and read outside it
 	 * ({@code shadows/ShadowRenderer.java:119} and {@code :606}).
@@ -131,26 +85,15 @@ public final class ShadowTerrain {
 	private ShadowTerrain() {
 	}
 
-	/**
-	 * Takes what the frame was set up with, at the moment the frame graph is built. Read there and
-	 * used at the end of the frame: by then the camera state has been walked over by everything in
-	 * between, and the draw has to agree with what this frame's chunk passes were given.
-	 */
-	public static void capture(Matrix4fc modelView, Vec3 cameraPosition) {
-		MODEL_VIEW.set(modelView);
-		camera = cameraPosition;
+	/** True only on the thread borrowing the section manager for the light. */
+	public static boolean walkingLight() {
+		return LIGHT_WALK.get() != null;
 	}
 
-	/**
-	 * Walks the world for the light and draws the shadow map, using the state captured when this
-	 * frame was set up. One draw per capture: a frame that never set a graph up draws no map.
-	 * <p>
-	 * Caught like every other entry point the bus calls into, and this was the one that was not. What
-	 * it latches is the stage rather than the pack, see {@link TerrainDraw#shadowStageFailed}.
-	 */
-	public static void draw() {
+	/** Submit the light's view from this camera and restore its prepared section state on exit. */
+	public static void draw(Matrix4fc modelView, Vec3 camera) {
 		try {
-			walk();
+			walk(modelView, camera);
 		} catch (GpuDeviceLossException e) {
 			throw e;
 		} catch (RuntimeException e) {
@@ -158,13 +101,10 @@ public final class ShadowTerrain {
 		}
 	}
 
-	private static void walk() {
-		Vec3 camera = ShadowTerrain.camera;
-		ShadowTerrain.camera = null;
-
+	private static void walk(Matrix4fc modelView, Vec3 camera) {
 		SodiumWorldRenderer renderer = SodiumWorldRenderer.instanceNullable();
 		Minecraft minecraft = Minecraft.getInstance();
-		if (camera == null || renderer == null || minecraft == null) {
+		if (renderer == null || minecraft == null) {
 			return;
 		}
 
@@ -217,29 +157,19 @@ public final class ShadowTerrain {
 
 		ShadowCasters casters = TerrainDraw.shadowCasters();
 
-		// The frame counter first, and it is the piece easiest to miss: the per region lists only
-		// reset themselves for the first walk of a frame, so a second walk under the same number
-		// appends to the camera's lists until it overflows
-		// them. The walk itself is the synchronous fallback, which is the one path that neither
-		// consults the asynchronous occlusion tree, empty for a viewport it has never seen, nor
-		// waits for it.
-		//
-		// prepareRender would then rotate the indirect command ring. The camera already did that
-		// at the top of the frame; a second rotate in the same frame is the stall #115 names.
-		// The steps live here rather than as a default on the accessor: Mixin treats an interface
-		// mixin with a default method as targeting an interface, and RenderSectionManager is a
-		// class, so the config fails to prepare. The check is Mixin's own, seen on the Fabric boot.
-		// keepShadowRotate puts the old call back so the two paths can be timed on the same jar.
+		RenderSectionManagerAccessor access = (RenderSectionManagerAccessor) manager;
+		SortedRenderLists cameraLists = manager.getRenderLists();
+		var cameraTree = access.vitrail$getRenderTree();
+		var cameraTasks = access.vitrail$getTaskLists();
+		int cameraFrame = manager.getFrame();
+		Matrix4fc projection = ((GameRendererStorage) minecraft.gameRenderer).sodium$getProjectionMatrix();
+		ChunkRenderMatrices matrices = new ChunkRenderMatrices(projection, modelView);
 		if (RingTimings.keepSecondRotate()) {
-			manager.prepareRender();
-		} else {
-			RenderSectionManagerAccessor access = (RenderSectionManagerAccessor) manager;
-			access.vitrail$setFrame(access.vitrail$getFrame() + 1);
-			if (access.vitrail$cameraChanged()) {
-				access.vitrail$invalidateRenderLists();
-			}
+			manager.getChunkRenderer().rotate();
 		}
+		LIGHT_WALK.set(true);
 		try {
+			access.vitrail$setFrame(++lightFrame);
 			// The shape the pack asked for, and a box around the camera cut out of it wherever a
 			// shadow distance bounds the walk. Distance, default and Advanced keep that box and
 			// no planes. Advanced is the named divergence ShadowCullFrustum.of carries:
@@ -258,8 +188,7 @@ public final class ShadowTerrain {
 			// loaded (compat/sodium/mixin/MixinRenderSectionManager.java, iris$disableFogOcclusion);
 			// the camera's walk here still keeps its own fog, a gap of the picture and not of the
 			// map, and not this stage's to close.
-			manager.finalizeRenderLists(minecraft.gameRenderer.mainCamera(), viewport,
-					FogParameters.NONE, true);
+			access.vitrail$walkLight(viewport, FogParameters.NONE);
 
 			// The entities, now that the tree Sodium answers visibility from is the light's, and the
 			// class note says what asking the camera's would drop. The block entities follow: this
@@ -301,22 +230,19 @@ public final class ShadowTerrain {
 			// the call below, and a copy of that line left standing at this level is what made the
 			// whole thing do nothing: it reset the interval on every frame, so the count never
 			// elapsed and the map was filled again every time.
-			draw(renderer, minecraft, camera);
+			draw(renderer, matrices, camera);
+			PackChain.shadowMapReady();
 		} finally {
-			// The flag finalizeRenderLists just lowered, back up whatever happened above: the
-			// camera's walk at the top of the next frame has to rebuild, or the world would be
-			// drawn from the sun.
-			((RenderSectionManagerAccessor) manager).vitrail$setNeedsRenderListUpdate(true);
+			LIGHT_WALK.remove();
+			access.vitrail$setFrame(cameraFrame);
+			access.vitrail$setRenderLists(cameraLists);
+			access.vitrail$setRenderTree(cameraTree);
+			access.vitrail$setTaskLists(cameraTasks);
+			SodiumApi.restoreCameraBatches(renderer, matrices, camera);
 		}
 	}
 
-	private static void draw(SodiumWorldRenderer renderer, Minecraft minecraft, Vec3 camera) {
-		// Sodium's own source for it, so that what reaches u_Globals is what would have reached it
-		// anyway: this one carries the walk bob and the camera state's does not.
-		Matrix4fc projection =
-				((GameRendererStorage) minecraft.gameRenderer).sodium$getProjectionMatrix();
-		ChunkRenderMatrices matrices = new ChunkRenderMatrices(projection, MODEL_VIEW);
-
+	private static void draw(SodiumWorldRenderer renderer, ChunkRenderMatrices matrices, Vec3 camera) {
 		// The game's own chunk sampler, mipmapped and clamped, and it is NOT what the pack's shadow
 		// programs read the atlas through: the renderer hands this to begin, where the chunk
 		// renderer mixin settles the pack's sampler for every pass, this one included, so the shadow

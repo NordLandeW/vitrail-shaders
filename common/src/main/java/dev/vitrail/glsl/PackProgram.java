@@ -371,7 +371,8 @@ public final class PackProgram {
 			Map<String, OptionValue> fromProfile = profile.isEmpty()
 					? Map.of()
 					: properties.expandProfile(profile);
-			SettingSet settings = SettingSet.resolve(fromProfile, chosen, profile.isEmpty() ? "chosen" : profile);
+			SettingSet settings = SettingSet.resolve(fromProfile, chosen, profile.isEmpty() ? "chosen" : profile,
+					properties.optionalFeatures());
 			IncludeExpander expander = new IncludeExpander(source, settings);
 
 			Map<ProgramStage, ExpandedUnit> units = read(source, expander, path);

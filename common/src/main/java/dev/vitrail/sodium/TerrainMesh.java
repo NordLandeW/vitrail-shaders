@@ -878,6 +878,9 @@ public final class TerrainMesh implements ChunkVertexType {
 	 */
 	private static int midBlock(ChunkVertexEncoder.Vertex vertex) {
 		int origin = ((TerrainVertex) vertex).vitrailBlockOrigin();
+		if ((origin & TerrainVertex.LIGHT_MARKER) != 0) {
+			return TerrainVertex.emission(origin) << 24;
+		}
 
 		return (offset(TerrainVertex.origin(origin, 0), vertex.x) & 0xFF)
 				| ((offset(TerrainVertex.origin(origin, 1), vertex.y) & 0xFF) << 8)

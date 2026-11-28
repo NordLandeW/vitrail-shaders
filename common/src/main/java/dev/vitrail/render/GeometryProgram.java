@@ -2,6 +2,7 @@ package dev.vitrail.render;
 
 import dev.vitrail.glsl.LegacyGlsl;
 import dev.vitrail.glsl.PackProgram;
+import dev.vitrail.glsl.SodiumVertex;
 import dev.vitrail.glsl.TranslatedUnit;
 import dev.vitrail.pack.model.AlphaTest;
 import dev.vitrail.pack.model.BlendMode;
@@ -733,6 +734,12 @@ final class GeometryProgram {
 			bindings.withUniform(pass.perDraw(), UniformType.UNIFORM_BUFFER);
 		}
 
+		boolean chunkFade = pass.namespace().contains("sodium") && !pass.shadow()
+				&& vertex.contains("#ifdef " + SodiumVertex.CHUNK_FADE);
+		if (chunkFade) {
+			bindings.withUniform("u_Globals", UniformType.UNIFORM_BUFFER)
+					.withUniform(SodiumVertex.SECTION_TIMES, UniformType.TEXEL_BUFFER, GpuFormat.R32_SINT);
+		}
 		this.samplers.forEach(name -> GraphicsApi.withSampler(bindings, name));
 		this.storage.forEach(name -> bindings.withUniform(name, UniformType.UNIFORM_BUFFER));
 
@@ -752,6 +759,9 @@ final class GeometryProgram {
 		// GraphicsApi answers for both, and the family whose geometry is not Sodium's takes none.
 		if (pass.namespace().contains("sodium")) {
 			GraphicsApi.withSodiumPushConstants(builder);
+			if (chunkFade) {
+				builder.withShaderDefine(SodiumVertex.CHUNK_FADE);
+			}
 		}
 
 		// A second group, and it is the game's own rather than one built here: the pass binds its
@@ -814,6 +824,7 @@ final class GeometryProgram {
 			}
 		}
 
+		GeometryStage.configure(builder, loaded);
 		this.pipeline = part(builder);
 
 		// Filed against the pipeline and not the program, because the pipeline is what the
@@ -1266,6 +1277,7 @@ final class GeometryProgram {
 			}
 		}
 
+		GeometryStage.configure(builder, this.loaded);
 		RenderPipeline built = part(builder);
 
 		// The comparison note is keyed on the pipeline object, not read off its states, so it is

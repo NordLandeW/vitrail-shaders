@@ -9,7 +9,7 @@ import dev.vitrail.pack.target.SamplerPlan;
 import dev.vitrail.pack.texture.PackTextures;
 import dev.vitrail.pack.texture.RawImage;
 import dev.vitrail.pack.texture.VolumeAtlas;
-import dev.vitrail.render.pbr.PbrAtlases;
+import dev.vitrail.render.pbr.PbrMap;
 import dev.vitrail.uniform.NoiseTexture;
 
 import com.mojang.blaze3d.GpuFormat;
@@ -82,23 +82,41 @@ final class PackImages {
 	 *               green and blue rather than converted out of the grey colour space
 	 * @param format what the surface is allocated as, which is what the pixels are
 	 * @param shape  one clause for the log, saying what was read and how big it came out
-	 * @param live   whether this is no copy at all but a texture the GAME holds, looked up under the
-	 *               path the pack wrote every time a draw binds it: an atlas, which is stitched at
-	 *               runtime and is no file of any resource pack. Nothing is decoded, allocated or
-	 *               uploaded for one, so its sizes are nought and its pixels empty
+	 * @param reference the live texture to resolve at draw time, or null for an uploaded image
 	 */
 	@SuppressWarnings("ArrayRecordComponent")
 	record Image(PackTexture texture, int width, int height, byte[] pixels, GpuFormat format,
-			String shape, boolean live) {
+			String shape, LiveTexture reference) {
 
 		/** A copy this engine decoded and will upload, which is every image but the live ones. */
 		Image(PackTexture texture, int width, int height, byte[] pixels, GpuFormat format,
 				String shape) {
-			this(texture, width, height, pixels, format, shape, false);
+			this(texture, width, height, pixels, format, shape, null);
+		}
+
+		boolean live() {
+			return this.reference != null;
 		}
 
 		long bytes() {
 			return this.pixels.length;
+		}
+	}
+
+	/** The albedo identifier and the material to fetch from its current texture, if requested. */
+	record LiveTexture(Identifier base, PbrMap material) {
+		static LiveTexture parse(Identifier id) {
+			String path = id.getPath();
+			int dot = path.lastIndexOf('.');
+			int end = dot > path.lastIndexOf('/') ? dot : path.length();
+			String stem = path.substring(0, end);
+			for (PbrMap map : PbrMap.values()) {
+				if (stem.endsWith(map.suffix())) {
+					String base = stem.substring(0, stem.length() - map.suffix().length()) + path.substring(end);
+					return new LiveTexture(Identifier.fromNamespaceAndPath(id.getNamespace(), base), map);
+				}
+			}
+			return new LiveTexture(id, null);
 		}
 	}
 
@@ -291,11 +309,7 @@ final class PackImages {
 	 * Iris binds then as well.
 	 * <p>
 	 * A file IS read once here, where Iris re-asks at every bind, so a resource pack swapped under a
-	 * running client is not followed until the shader pack is read again. One case Iris serves
-	 * this cannot, named rather than given something plausible: a normal or specular map reached
-	 * from a texture NAME, which is a different door from the one {@link PbrAtlases} opens. The maps
-	 * that follow the atlases are built there, off the sprites the game stitched, where this method
-	 * is asked for a path a pack wrote in its own properties.
+	 * running client is not followed until the shader pack is read again. Material names without a resource file resolve against the live albedo texture.
 	 */
 	private static Image gameResource(PackTexture texture, List<String> notes) {
 		String path = texture.path();
@@ -310,13 +324,12 @@ final class PackImages {
 
 		Optional<Resource> resource = client.getResourceManager().getResource(location);
 		if (resource.isEmpty()) {
-			notes.add(path + " is no file any loaded resource pack ships, so " + texture.sampler()
-					+ " reads the texture the game holds under that name as each draw binds it,"
-					+ " which is how an atlas is served, and the game's missing texture while it"
-					+ " holds none");
+			LiveTexture reference = LiveTexture.parse(location);
+			notes.add(texture.sampler() + " reads the live " + (reference.material() == null
+					? "texture " : reference.material().sampler() + " map of ") + reference.base());
 
 			return new Image(texture, 0, 0, new byte[0], GpuFormat.RGBA8_UNORM,
-					"the game's own texture, looked up at every bind", true);
+					"the game's own texture, looked up at every bind", reference);
 		}
 
 		try (InputStream stream = resource.get().open()) {

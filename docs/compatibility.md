@@ -50,6 +50,14 @@ On Apple Silicon, every pack in the table draws on the same code as the rows abo
 compiles and draws without an error, and Noble, Photon, RenderPearl and Reverie were looked at on
 screen. That is not yet a comparison with the reference on that machine.
 
+iterationRP Alpha 0.8.22 renders the pool, pillars and shadows in the 26.2 and
+26.3 Fabric fixtures with its saved preset and SPBR. The iterationT row above
+covers a different pack. Complementary Unbound r5.9.3 also ran in both
+fixtures. On 26.3 the world-space reflection preset was compared with Iris
+during block crossings, turns and five waterline transitions. See the
+[measurements and remaining gaps](compatibility-roadmap.md) and the
+[multi-frame test instructions](temporal-tests.md).
+
 Start from what you are seeing. Each symptom below names its cause, and says how to confirm it
 rather than guess.
 

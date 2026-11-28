@@ -11,6 +11,7 @@ import com.mojang.renderpearl.frontend.shaders.GlslCompiler;
 import com.mojang.renderpearl.frontend.shaders.SPIRVModule;
 import dev.vitrail.cache.ModuleCache;
 import dev.vitrail.glsl.LoadClock;
+import dev.vitrail.render.GeometryStage;
 import dev.vitrail.render.PackNames;
 import dev.vitrail.render.RawLocals;
 import dev.vitrail.render.SamplerReach;
@@ -20,6 +21,7 @@ import org.lwjgl.util.shaderc.Shaderc;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 import java.nio.ByteBuffer;
 import java.util.Map;
@@ -39,12 +41,18 @@ import java.util.Map;
  * is built around, before any reflection can read it;</li>
  * <li>the clock runs around the whole compile.</li>
  * </ul>
- * What 26.2 also did here and this does not: serve a unit from {@link ModuleCache}, which keeps
- * nothing on this game yet, and ask shaderc for a geometry stage, which this game's pipeline has no
- * room for yet; both are said where they live.
+ * Geometry units get their shaderc kind and disk cache key here, before RenderPearl reflects them.
  */
 @Mixin(GlslCompiler.class)
 public abstract class GlslCompilerMixin {
+
+	@ModifyArg(method = "compileToSpv", require = 1, index = 2,
+			at = @At(value = "INVOKE", target = "Lorg/lwjgl/util/shaderc/Shaderc;shaderc_compile_into_spv("
+					+ "JLjava/nio/ByteBuffer;ILjava/nio/ByteBuffer;Ljava/nio/ByteBuffer;J)J"))
+	private int vitrail$shaderKind(int kind, @Local(argsOnly = true, ordinal = 0) String name) {
+		return GeometryStage.isUnit(name) ? Shaderc.shaderc_glsl_geometry_shader : kind;
+	}
+
 
 	/**
 	 * Skips the one call that asks shaderc for debug information, unless somebody asked for it
@@ -127,7 +135,8 @@ public abstract class GlslCompilerMixin {
 		RawLocals.begin();
 		try {
 			String filename = debugName(name);
-			String key = ModuleCache.keyOf(source, type.name(), vitrail$defines(defines));
+			String key = ModuleCache.keyOf(source, GeometryStage.isUnit(name) ? "GEOMETRY" : type.name(),
+					vitrail$defines(defines));
 			ByteBuffer served = ModuleCache.lookup(key);
 			if (served != null) {
 				SPIRVModule module = new SPIRVModule(served, type);

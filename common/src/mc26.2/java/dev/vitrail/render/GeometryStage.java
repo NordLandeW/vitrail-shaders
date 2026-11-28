@@ -153,6 +153,12 @@ public final class GeometryStage {
 		served = answer;
 	}
 
+	public static void configure(RenderPipeline.Builder builder, PackProgram.Loaded loaded) {
+		if (served && loaded.program().stages().containsKey(ProgramStage.GEOMETRY)) {
+			builder.withShaderDefine("VITRAIL_NATIVE_GEOMETRY");
+		}
+	}
+
 	/**
 	 * Files the geometry stage this program ships, which is the question the compile road asks
 	 * back at every build. Nothing is filed for a program without one, which is nearly all of

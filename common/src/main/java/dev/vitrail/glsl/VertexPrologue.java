@@ -56,7 +56,8 @@ public final class VertexPrologue {
 	 */
 	private static final Map<String, String> BETTER_DEFAULTS = Map.of(
 			"at_tangent", "vec4(1.0, 0.0, 0.0, 1.0)",
-			"of_Normal", "vec3(0.0, 1.0, 0.0)");
+			"of_Normal", "vec3(0.0, 1.0, 0.0)",
+			"mc_chunkFade", "float(-1.0)");
 
 	private VertexPrologue() {
 	}
