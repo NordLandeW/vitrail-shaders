@@ -151,6 +151,11 @@ public final class FrameCapture {
 				};
 				game.player.snapTo(x + 0.5 * t, GROUND, -4.5, 0, 9);
 			}
+			case "sign" -> {
+				double angle = Math.PI * t;
+				game.player.snapTo(15.5 + 2.2 * Math.sin(angle), GROUND, 0.5 - 2.2 * Math.cos(angle),
+						(float) Math.toDegrees(angle), 19);
+			}
 			case "turn" -> game.player.snapTo(15.75, GROUND, -4.5, (float) (65 * t), 9);
 			case "waterline" -> game.player.snapTo(15.75, GROUND - 1.0 - 1.4 * t, 10.5, 0, 5);
 			case "reload" -> {

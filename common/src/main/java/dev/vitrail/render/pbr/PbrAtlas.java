@@ -22,6 +22,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,13 +37,7 @@ import java.util.function.IntBinaryOperator;
  * walks the sprites of an atlas the game has just stitched and puts each {@code _n} and {@code _s}
  * it finds at the base sprite's own x and y. A pack never learns that these are separate images.
  * <p>
- * <strong>What Iris does and this does not is animate them.</strong> Its companion sprites are real
- * {@code SpriteContents} with their own animation states, ticked with the atlas
- * ({@code pbr/texture/PBRAtlasTexture.java:289-309}); only the first frame of a map is uploaded
- * here. The cost is a flowing or ticking block whose surface map stands still while its albedo
- * moves. <strong>Nothing in 26.2 forbids the rest</strong> - those animation states are public and
- * the game drives its own atlases through them - so this is work not done and is written up as that
- * in {@code docs/internals/material-maps.md}.
+ * Companion frames advance with the texture atlas tick, using their own metadata and mip chains.
  */
 final class PbrAtlas implements AutoCloseable {
 
@@ -56,6 +51,7 @@ final class PbrAtlas implements AutoCloseable {
 	 * and still be two.
 	 */
 	private final GpuTexture base;
+	private final List<Animation> animations = new ArrayList<>();
 	private final Map<PbrMap, GpuTextureView> views = new EnumMap<>(PbrMap.class);
 	private final Map<PbrMap, GpuTexture> textures = new EnumMap<>(PbrMap.class);
 
@@ -112,6 +108,8 @@ final class PbrAtlas implements AutoCloseable {
 
 	@Override
 	public void close() {
+		this.animations.forEach(Animation::close);
+		this.animations.clear();
 		// The views first: closing a texture does not close the views onto it, and nothing on the
 		// Vulkan backend checks that a bound view is still alive.
 		this.views.values().forEach(GpuTextureView::close);
@@ -131,10 +129,10 @@ final class PbrAtlas implements AutoCloseable {
 		int height = this.base.getHeight(0);
 		int levels = this.base.getMipLevels();
 
-		List<Sprite> found = new ArrayList<>();
+		List<Animation> found = new ArrayList<>();
 		try {
 			for (TextureAtlasSprite sprite : sprites) {
-				Sprite read = read(sprite, map, resources, labPbr, levels, width);
+				Animation read = read(sprite, map, resources, labPbr, levels, width);
 				if (read != null) {
 					found.add(read);
 				}
@@ -157,10 +155,11 @@ final class PbrAtlas implements AutoCloseable {
 			// never written holds whatever the driver left there rather than a coarser image.
 			encoder.clearColorTexture(texture, map.missing());
 
-			for (Sprite sprite : found) {
-				for (int level = 0; level < levels; level++) {
-					encoder.writeToTexture(texture, sprite.levels()[level], level, 0,
-							sprite.x() >> level, sprite.y() >> level);
+			for (Animation sprite : found) {
+				sprite.current().upload(encoder, texture);
+				if (sprite.sequence.size() > 1) {
+					sprite.texture = texture;
+					this.animations.add(sprite);
 				}
 			}
 
@@ -170,7 +169,7 @@ final class PbrAtlas implements AutoCloseable {
 			// In a finally because these are native allocations and the loop above is where a badly
 			// drawn map throws: a sprite read and never uploaded would otherwise hold its whole mip
 			// chain off the Java heap for the rest of the session, where nothing would ever find it.
-			found.forEach(Sprite::close);
+			found.stream().filter(sprite -> sprite.texture == null).forEach(Animation::close);
 		}
 	}
 
@@ -182,7 +181,7 @@ final class PbrAtlas implements AutoCloseable {
 	 * @param width  the atlas width, which is what turns the sprite's first texture coordinate back
 	 *               into the padding it was built from
 	 */
-	private static Sprite read(TextureAtlasSprite sprite, PbrMap map, ResourceManager resources,
+	private static Animation read(TextureAtlasSprite sprite, PbrMap map, ResourceManager resources,
 			boolean labPbr, int levels, int width) {
 		Identifier location = location(sprite.contents().name(), map);
 		Optional<Resource> resource = resources.getResource(location);
@@ -203,14 +202,46 @@ final class PbrAtlas implements AutoCloseable {
 			FrameSize frame = animation.map(section -> section.calculateFrameSize(imageWidth, imageHeight))
 					.orElseGet(() -> new FrameSize(imageWidth, imageHeight));
 			if (frame.width() > imageWidth || frame.height() > imageHeight
-					|| frame.width() <= 0 || frame.height() <= 0) {
+					|| frame.width() <= 0 || frame.height() <= 0
+					|| imageWidth % frame.width() != 0 || imageHeight % frame.height() != 0) {
 				Vitrail.logger().warn("{} declares a frame of {}x{} and is {}x{}, so its sprite keeps "
 						+ "the flat {} value", location, frame.width(), frame.height(), imageWidth,
 						imageHeight, map.sampler());
 				return null;
 			}
 
-			return buildSprite(sprite, map, labPbr, levels, width, image, frame);
+			int columns = imageWidth / frame.width();
+			int count = columns * (imageHeight / frame.height());
+			AnimationMetadataSection metadata = animation.orElse(null);
+			List<Frame> sequence = new ArrayList<>();
+			int duration = metadata == null ? 1 : metadata.defaultFrameTime();
+			if (metadata != null && metadata.frames().isPresent()) {
+				for (var step : metadata.frames().get()) {
+					if (step.index() >= 0 && step.index() < count && step.timeOr(duration) > 0) {
+						sequence.add(new Frame(step.index(), step.timeOr(duration)));
+					}
+				}
+			} else {
+				for (int index = 0; index < count; index++) {
+					sequence.add(new Frame(index, duration));
+				}
+			}
+			if (sequence.isEmpty()) {
+				return null;
+			}
+			Animation result = new Animation(sequence, metadata != null && metadata.interpolatedFrames());
+			try {
+				for (Frame step : sequence) {
+					if (!result.frames.containsKey(step.index())) {
+						result.frames.put(step.index(), buildSprite(sprite, map, labPbr, levels, width,
+								image, frame, step.index() % columns, step.index() / columns));
+					}
+				}
+				return result;
+			} catch (RuntimeException | Error failure) {
+				result.close();
+				throw failure;
+			}
 		} catch (IOException | RuntimeException e) {
 			Vitrail.logger().warn("{} could not be read, so its sprite keeps the flat {} value",
 					location, map.sampler(), e);
@@ -223,14 +254,15 @@ final class PbrAtlas implements AutoCloseable {
 	}
 
 	private static Sprite buildSprite(TextureAtlasSprite sprite, PbrMap map, boolean labPbr,
-			int levels, int width, NativeImage source, FrameSize frame) {
+			int levels, int width, NativeImage source, FrameSize frame, int column, int row) {
 		// The first texture coordinate includes the stitcher's replicated border.
 		int padding = Math.max(0, Math.round(sprite.getU0() * width) - sprite.getX());
 		NativeImage[] chain = new NativeImage[levels];
 		NativeImage level = source;
 		try {
 			if (source.getWidth() != frame.width() || source.getHeight() != frame.height()) {
-				level = pixels(frame.width(), frame.height(), source::getPixel);
+				level = pixels(frame.width(), frame.height(), (x, y) ->
+							source.getPixel(column * frame.width() + x, row * frame.height() + y));
 			}
 
 			NativeImage sized = scale(level, sprite.contents().width(), sprite.contents().height());
@@ -395,22 +427,107 @@ final class PbrAtlas implements AutoCloseable {
 						Math.clamp(y - padding, 0, image.getHeight() - 1)));
 	}
 
-	/**
-	 * One sprite's map, ready to be written: the slot's own corner in the atlas, and one image per
-	 * mip level already padded to the slot.
-	 * <p>
-	 * The corner is the slot's and not the sprite's, border included, and every level of it is
-	 * reached by shifting. Two rules together make that shift exact rather than nearly right: the
-	 * stitcher rounds every slot up to a multiple of the chain's length
-	 * ({@code Stitcher.smallestFittingMinTexel}, called at {@code Stitcher.java:47-48}), and the
-	 * chain is dropped to whatever the smallest sprite dimension allows rather than breaking that
-	 * ({@code SpriteLoader.java:71-79}).
-	 */
+	void tick() {
+		if (!this.animations.isEmpty()) {
+			CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+			this.animations.forEach(animation -> animation.tick(encoder));
+		}
+	}
+
+	private record Frame(int index, int duration) {
+	}
+
+	private static final class Animation {
+		final Map<Integer, Sprite> frames = new HashMap<>();
+		final List<Frame> sequence;
+		final boolean interpolate;
+		private GpuTexture texture;
+		private int position;
+		private int elapsed;
+		private Sprite blended;
+
+		Animation(List<Frame> sequence, boolean interpolate) {
+			this.sequence = sequence;
+			this.interpolate = interpolate;
+		}
+
+		Sprite current() {
+			return this.frames.get(this.sequence.get(this.position).index());
+		}
+
+		void tick(CommandEncoder encoder) {
+			Frame step = this.sequence.get(this.position);
+			int next = (this.position + 1) % this.sequence.size();
+			Sprite from = current();
+			Sprite to = this.frames.get(this.sequence.get(next).index());
+			if (++this.elapsed == step.duration()) {
+				this.elapsed = 0;
+				this.position = next;
+				if (from != to) {
+					to.upload(encoder, this.texture);
+				}
+			} else if (this.interpolate && from != to) {
+				if (this.blended == null) {
+					this.blended = from.copy();
+				}
+				// The game's animation UBO represents the fraction in thousandths.
+				int progress = (int) (1000.0F * ((float) this.elapsed / step.duration()));
+				for (int i = 0; i < from.levels.length; i++) {
+					NativeImage output = this.blended.levels[i];
+					for (int y = 0; y < output.getHeight(); y++) {
+						for (int x = 0; x < output.getWidth(); x++) {
+							int a = from.levels[i].getPixel(x, y);
+							int b = to.levels[i].getPixel(x, y);
+							output.setPixel(x, y, ARGB.color(
+									mix(ARGB.alpha(a), ARGB.alpha(b), progress),
+									mix(ARGB.red(a), ARGB.red(b), progress),
+									mix(ARGB.green(a), ARGB.green(b), progress),
+									mix(ARGB.blue(a), ARGB.blue(b), progress)));
+						}
+					}
+				}
+				this.blended.upload(encoder, this.texture);
+			}
+		}
+
+		private static int mix(int a, int b, int progress) {
+			return (a * (1000 - progress) + b * progress + 500) / 1000;
+		}
+
+		void close() {
+			this.frames.values().forEach(Sprite::close);
+			if (this.blended != null) {
+				this.blended.close();
+			}
+		}
+	}
+
 	private record Sprite(int x, int y, NativeImage[] levels) {
+		Sprite copy() {
+			Sprite result = new Sprite(this.x, this.y, new NativeImage[this.levels.length]);
+			try {
+				for (int i = 0; i < this.levels.length; i++) {
+					NativeImage input = this.levels[i];
+					result.levels[i] = new NativeImage(input.getWidth(), input.getHeight(), false);
+				}
+				return result;
+			} catch (RuntimeException | Error failure) {
+				result.close();
+				throw failure;
+			}
+		}
+
+		void upload(CommandEncoder encoder, GpuTexture texture) {
+			for (int i = 0; i < this.levels.length; i++) {
+				encoder.writeToTexture(texture, this.levels[i], i, 0, this.x >> i, this.y >> i);
+			}
+		}
 
 		void close() {
 			for (NativeImage level : this.levels) {
-				level.close();
+				if (level != null) {
+					level.close();
+				}
 			}
 		}
 	}

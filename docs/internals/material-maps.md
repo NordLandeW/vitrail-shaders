@@ -118,12 +118,13 @@ names each texture that does answer, one line each, as it is read.
 A held item is **not** in this second group, and it is worth saying because it looks like it should
 be: item textures are sprites in an atlas of their own, so they are served like any other sprite.
 
-## What is not done
+## Animated material maps
 
-This is work not done rather than a limit of the backend, and it is a thing Iris does.
+Each companion uses its own animation metadata. The first listed frame is uploaded when the
+atlas is stitched. Later atlas ticks advance the declared sequence, including repeated indices and
+per-frame durations. A sheet can have several columns and rows. Interpolated maps blend all four
+channels between the current and next frame at each mip level. Frames use the same sprite border
+and material-specific mip reduction as static maps.
 
-**The maps do not animate.** A sprite whose albedo has frames gets the first frame of its map, held
-still, so flowing water keeps a moving surface and a fixed normal. Iris gives its companion sprites
-their own animation states and ticks them with the atlas. Nothing in the game's API forbids the same
-here: those animation states are public and the game drives its own atlases through them.
-
+Reloading resources replaces the companion atlases and restarts their animations. The sprite frame
+images and interpolation buffers belong to that atlas and are released with it.

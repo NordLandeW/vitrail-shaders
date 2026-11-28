@@ -95,12 +95,7 @@ public abstract class PipelineBuilderMixin {
 		}
 
 		if (type == ShaderType.VERTEX) {
-			SpvModule geometry = GeometryStage.append(pipeline, this.compiler, provider, modules);
-			if (geometry != null) {
-				var reflection = geometry.reflect();
-				GeometryStage.linkInputs(variables, reflection.inputs(), stage);
-				variables = reflection.outputs();
-			}
+			variables = GeometryStage.append(pipeline, this.compiler, provider, modules, variables);
 			Map<String, Integer> written = new HashMap<>();
 			for (SpvModule.Reflection.InterfaceVariable output : variables) {
 				written.put(output.name(), output.location());

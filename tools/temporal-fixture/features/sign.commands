@@ -1,0 +1,4 @@
+fill 12 279 -1 20 279 4 minecraft:smooth_stone
+gamemode spectator AuditPlayer
+setblock 15 280 0 minecraft:oak_sign[rotation=8]{front_text:{messages:["TEXT 123","告示牌","ABCD","Iris"],color:"magenta",has_glowing_text:1b},back_text:{messages:["BACK","123","",""],color:"blue",has_glowing_text:1b}}
+setblock 16 280 0 minecraft:warped_sign[rotation=8]{front_text:{messages:["TEXT 123","告示牌","ABCD","Iris"],color:"black",has_glowing_text:0b},back_text:{messages:["BACK","123","",""],color:"blue",has_glowing_text:1b}}

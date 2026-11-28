@@ -1,0 +1,19 @@
+gamerule minecraft:advance_time false
+gamerule minecraft:advance_weather false
+gamemode creative AuditPlayer
+fill 0 275 0 31 275 31 minecraft:stone
+fill -1 276 -1 -1 279 32 minecraft:stone
+fill 32 276 -1 32 279 32 minecraft:stone
+fill 0 276 -1 31 279 -1 minecraft:stone
+fill 0 276 32 31 279 32 minecraft:stone
+fill 0 276 0 31 279 31 minecraft:water
+fill 0 276 0 9 278 31 minecraft:stone
+fill 8 279 12 8 284 12 minecraft:stone_bricks
+fill 0 280 32 31 287 32 minecraft:white_concrete
+fill 10 280 32 11 287 32 minecraft:black_concrete
+fill 15 280 32 16 287 32 minecraft:red_concrete
+fill 20 280 32 21 287 32 minecraft:black_concrete
+fill 5 279 -8 25 279 -2 minecraft:smooth_stone
+tp AuditPlayer 15.75 280 -4.5 0 9
+weather clear
+time set 3000

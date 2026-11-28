@@ -21,17 +21,13 @@ import org.jspecify.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 /** Geometry modules of pack pipelines, compiled and owned alongside RenderPearl's other stages. */
 public final class GeometryStage {
 
-	private static final Map<RenderPipeline, String> SOURCES =
-			Collections.synchronizedMap(new WeakHashMap<>());
 	private static volatile boolean served;
 
 	private GeometryStage() {
@@ -42,12 +38,14 @@ public final class GeometryStage {
 	}
 
 	public static void configure(RenderPipeline.Builder builder, PackProgram.Loaded loaded) {
+		PrimitiveStages.configure(builder, loaded);
 		if (served && loaded.program().stages().containsKey(ProgramStage.GEOMETRY)) {
 			builder.withShaderDefine("VITRAIL_NATIVE_GEOMETRY");
 		}
 	}
 
 	public static boolean note(RenderPipeline pipeline, String path, PackProgram.Loaded loaded) {
+		PrimitiveStages.register(pipeline, loaded, served);
 		TranslatedUnit geometry = loaded.program().stages().get(ProgramStage.GEOMETRY);
 		if (geometry == null) {
 			return true;
@@ -56,18 +54,19 @@ public final class GeometryStage {
 			Vitrail.logger().error("{} requires a geometry shader unavailable on this device", path);
 			return false;
 		}
-		SOURCES.put(pipeline, geometry.text());
+
 		return true;
 	}
 
 	public static @Nullable String fragment(RenderPipeline pipeline, String path, PackProgram.Loaded loaded) {
+		PrimitiveStages.register(pipeline, loaded, served);
 		String fragment = loaded.program().stages().get(ProgramStage.FRAGMENT).text();
 		TranslatedUnit geometry = loaded.program().stages().get(ProgramStage.GEOMETRY);
 		if (geometry == null) {
 			return fragment;
 		}
 		if (served) {
-			SOURCES.put(pipeline, geometry.text());
+
 			return fragment;
 		}
 
@@ -137,33 +136,27 @@ public final class GeometryStage {
 	}
 
 	public static void noteBeside(RenderPipeline variant, RenderPipeline base) {
-		String source = SOURCES.get(base);
-		if (source != null) {
-			SOURCES.put(variant, source);
+		PrimitiveStages.beside(variant, base);
+	}
+
+	public static List<SpvModule.Reflection.InterfaceVariable> append(RenderPipeline pipeline, GlslCompiler compiler,
+			ShaderSource provider, List<BackendRenderPipeline.CreateInfo.Shader> stages,
+			List<SpvModule.Reflection.InterfaceVariable> outputs) throws ShaderCompileException {
+		for (var entry : PrimitiveStages.sources(pipeline).entrySet()) {
+			PrimitiveStages stage = entry.getKey();
+			String name = Vitrail.MOD_ID + ":" + pipeline.getLocation().toDebugFileName() + "/stage." + stage.stage.extension();
+			SpvModule module = compiler.compileToSpv(name, entry.getValue(), ShaderType.VERTEX,
+					pipeline.getShaderDefines(), provider);
+			stages.add(new BackendRenderPipeline.CreateInfo.Shader(name, "main", module));
+			var reflection = module.reflect();
+			linkInputs(outputs, reflection.inputs(), name, stage != PrimitiveStages.EVALUATION);
+			outputs = reflection.outputs();
 		}
+		return outputs;
 	}
 
-	public static boolean isUnit(String name) {
-		return name.startsWith(Vitrail.MOD_ID + ":") && name.endsWith("/geometry.gsh");
-	}
-
-	public static @Nullable SpvModule append(RenderPipeline pipeline, GlslCompiler compiler,
-			ShaderSource provider, List<BackendRenderPipeline.CreateInfo.Shader> stages)
-			throws ShaderCompileException {
-		String source = SOURCES.get(pipeline);
-		if (source == null) {
-			return null;
-		}
-		String name = Vitrail.MOD_ID + ":" + pipeline.getLocation().toDebugFileName() + "/geometry.gsh";
-		SpvModule geometry = compiler.compileToSpv(name, source, ShaderType.VERTEX,
-				pipeline.getShaderDefines(), provider);
-		stages.add(new BackendRenderPipeline.CreateInfo.Shader(name, "main", geometry));
-		return geometry;
-	}
-
-	/** The outermost dimension of a geometry input indexes the incoming primitive's vertices. */
 	public static void linkInputs(List<SpvModule.Reflection.InterfaceVariable> outputs,
-			List<SpvModule.Reflection.InterfaceVariable> inputs, String name) throws ShaderCompileException {
+			List<SpvModule.Reflection.InterfaceVariable> inputs, String name, boolean perVertexArray) throws ShaderCompileException {
 		Map<String, SpvModule.Reflection.InterfaceVariable> written = new HashMap<>();
 		outputs.forEach(output -> written.put(output.name(), output));
 		for (var input : inputs) {
@@ -174,11 +167,11 @@ public final class GeometryStage {
 			var from = output.type();
 			var to = input.type();
 			if (from.baseType() != to.baseType() || from.vectorSize() != to.vectorSize()
-					|| from.arrayDimensions() + 1 != to.arrayDimensions()) {
+					|| from.arrayDimensions() + (perVertexArray ? 1 : 0) != to.arrayDimensions()) {
 				throw new ShaderCompileException(name + " has incompatible geometry input " + input.name());
 			}
 			for (int i = 0; i < from.arrayDimensions(); i++) {
-				if (from.arrayLength(i) != to.arrayLength(i)) {
+				if ((perVertexArray || i > 0) && from.arrayLength(i) != to.arrayLength(i)) {
 					throw new ShaderCompileException(name + " has incompatible array input " + input.name());
 				}
 			}
@@ -187,6 +180,6 @@ public final class GeometryStage {
 	}
 
 	public static void close() {
-		SOURCES.clear();
+		PrimitiveStages.clear();
 	}
 }

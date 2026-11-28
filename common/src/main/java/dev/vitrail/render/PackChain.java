@@ -5,6 +5,7 @@ import dev.vitrail.pack.source.ShaderProperties;
 import dev.vitrail.dh.DhLods;
 import dev.vitrail.glsl.PackProgram;
 import dev.vitrail.pack.model.ProgramNames;
+import dev.vitrail.pack.model.TargetSize;
 import dev.vitrail.pack.model.RenderStage;
 import dev.vitrail.pack.model.TargetName;
 import dev.vitrail.pack.option.OptionValue;
@@ -51,6 +52,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -339,6 +341,8 @@ public final class PackChain {
 	private final PackCompute compute;
 
 	private List<PackPass> programs;
+	private final Map<String, PackPass> shadowGraphics = new LinkedHashMap<>();
+	private List<String> shadowSlots = List.of();
 	private PackPass last;
 
 	/**
@@ -1071,7 +1075,7 @@ public final class PackChain {
 		// always did, only settled a moment earlier.
 		chain.beginFrame();
 		chain.reanchorCustomImages();
-		chain.compute.dispatch(chain.values, chain.targets);
+		chain.drawShadowComposites();
 
 		// And the table goes back to the window every block of the chain is written under, because
 		// the dispatch above leaves the light's standing behind it. This stage stands between the
@@ -1083,6 +1087,55 @@ public final class PackChain {
 		// range drawn here later cannot forget what it never has to know.
 		chain.values.convention(ClipSpace.REVERSED);
 	}
+
+	private void drawShadowComposites() {
+		GpuDevice device = RenderSystem.getDevice();
+		if (this.programs == null) {
+			build(device);
+		}
+		if (this.shadowSlots.isEmpty() || !this.targets.usable()) {
+			return;
+		}
+		ShadowTargets shadow = this.targets.shadow();
+		RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+		if (main == null || !shadow.ensure() || !prepare(device, main)) {
+			return;
+		}
+		GeometryHold.flush(() -> "shadow composites");
+		CommandEncoder encoder = device.createCommandEncoder();
+		shadow.flushPending(encoder);
+		TargetSchedule schedule = this.chain.targets().shadowSchedule();
+		for (String name : this.shadowSlots) {
+			TargetSchedule.Bound step = schedule.step(name).orElseGet(() -> schedule.passing(name).orElseThrow());
+			shadow.readAlt(step.readsAlt());
+			this.compute.dispatch(name, this.values, this.targets);
+			PackPass pass = this.shadowGraphics.get(name);
+			if (pass == null) {
+				continue;
+			}
+			if (!valid(pass.compile(device), pass)) {
+				return;
+			}
+			for (int index : this.chain.targets().directives().mipmapRequests().getOrDefault(name, Set.of())) {
+				if (shadow.colour(index) != null) {
+					MipmapReduction.generate(encoder, shadow.sampled(index));
+				}
+			}
+			this.values.convention(ClipSpace.REVERSED);
+			this.values.modelView(null, null);
+			this.values.projection(null);
+			this.values.passColour(null);
+			this.values.renderStage(RenderStage.NONE);
+			GpuBufferSlice uniforms = this.block.currentBuffer().slice(pass.uniformOffset(), pass.uniformSize());
+			try (GpuBufferSlice.MappedView mapped = uniforms.map(false, true)) {
+				pass.write(Std140Builder.intoBuffer(mapped.data()), this.values.world());
+			}
+			pass.draw(encoder, this.targets, this.targets.depth().scene(), null, this.quad, uniforms,
+					shadow.resolution(), shadow.resolution());
+		}
+		shadow.readAlt(schedule.flippedAtEnd());
+	}
+
 
 	/**
 	 * Moves the identity volume onto the anchor of the frame about to read it, before the compute
@@ -2574,6 +2627,21 @@ public final class PackChain {
 			offset += Mth.roundToward(PackPass.uniformSizeOf(loaded), alignment);
 		}
 
+		TargetSchedule shadows = this.chain.targets().shadowSchedule();
+		Set<String> slots = new TreeSet<>(ProgramNames.frameOrder());
+		slots.addAll(this.compute.shadowPrograms());
+		for (TargetSchedule.Bound step : shadows.steps()) {
+			PackProgram.Loaded loaded = this.chain.programs().get(step.program());
+			List<ChainPlan.Attachment> outputs = step.writes().stream()
+					.map(index -> new ChainPlan.Attachment(index, step.write(index))).toList();
+			ChainPlan.Pass pass = new ChainPlan.Pass(step.program(), outputs,
+					TargetSize.ofScreen(), false);
+			this.shadowGraphics.put(step.program(), new PackPass(this.chain.place(), step.program(),
+					loaded, pass, this.targets, this.values, this.load, offset));
+			offset += Mth.roundToward(PackPass.uniformSizeOf(loaded), alignment);
+			slots.add(step.program());
+		}
+		this.shadowSlots = List.copyOf(slots);
 		this.programs = List.copyOf(built);
 		this.standalone = standaloneOf(built);
 		// Asked of the plan and not of the list: ordered() puts the final at the end when there is

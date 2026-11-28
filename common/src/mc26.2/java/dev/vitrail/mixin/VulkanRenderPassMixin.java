@@ -93,7 +93,7 @@ public abstract class VulkanRenderPassMixin {
 		PushedDescriptor pushed = PushedDescriptor.current();
 		StorageImages.Bound bound = pushed.image();
 		if ((bound != null && bound.storage())
-				|| (pushed.entry() != null && TargetName.imageIndex(pushed.entry().name()).isPresent())) {
+				|| (pushed.entry() != null && TargetName.storageImage(pushed.entry().name()))) {
 			sampler = 0L;
 		} else if (ShadowCompare.noted()) {
 			// Behind the one flag: until the first pack that compares is loaded, every pass of the
@@ -145,7 +145,7 @@ public abstract class VulkanRenderPassMixin {
 		PushedDescriptor pushed = PushedDescriptor.current();
 		StorageImages.Bound image = pushed.image();
 		if (type == 1 && ((image != null && image.storage())
-				|| (pushed.entry() != null && TargetName.imageIndex(pushed.entry().name()).isPresent()))) {
+				|| (pushed.entry() != null && TargetName.storageImage(pushed.entry().name())))) {
 			type = 3;
 		}
 

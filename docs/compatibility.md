@@ -89,21 +89,18 @@ compiler closes several of them by name, not by missing effort here, and
 [translation](translation.md) carries which. Storage images, storage buffers and a pack's shadow
 compute are no longer on that list: they are served beside that compiler rather than through it,
 which is what `IRIS_FEATURE_CUSTOM_IMAGES` and `IRIS_FEATURE_SSBO` announce and why voxel lighting
-draws. The full-screen shadow composites are a different family and are still skipped, the log
-naming them at load.
+draws. Full-screen shadow composites run after the shadow geometry. Each numbered slot runs its
+compute group before drawing to the shadow colour attachments.
 
 A pack can declare the features it cannot be drawn without, and Reverie declares several. That
 line is read before any of its programs is translated, so a refusal names what the pack asked for
 and did not get, the log listing them, rather than the symptom that would have come later. Every
 name Reverie declares is served now, so it is no longer refused there.
 
-**Any name this engine has not built refuses the declaration.** The names built and served today
-are `BLOCK_EMISSION_ATTRIBUTE`, `COMPUTE_SHADERS`, `CUSTOM_IMAGES`, `ENTITY_TRANSLUCENT`,
-`HIGHER_SHADOWCOLOR`, `PER_BUFFER_BLENDING`, `SEPARATE_HARDWARE_SAMPLERS` and `SSBO`, so a pack
-that requires those alone loads, and every other name still refuses the pack, with the list in the
-log. The served flags are also the only `IRIS_FEATURE_` defines a pack finds: a capability define
-is a promise, so each appears the day its feature is served and not before, and the optional
-declarations keep reading the truth.
+The loader checks required features against device capabilities. It enables
+`TESSELLATION_SHADERS` on devices with native tessellation and `PER_BUFFER_BLENDING` on
+devices with independent blending. Supported features declared optional by the pack receive their
+corresponding `IRIS_FEATURE_*` defines in shader code.
 
 One of those names is the device's answer rather than the engine's. `PER_BUFFER_BLENDING` lets a
 pack give one of the targets a pass writes a different blend function from the others, and Vulkan

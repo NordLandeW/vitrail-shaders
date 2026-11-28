@@ -282,7 +282,8 @@ final class PackPass {
 		} else {
 			for (int slot = 0; slot < this.attachments.size(); slot++) {
 				int index = this.attachments.get(slot).target();
-				GpuFormat format = targets.format(index);
+				GpuFormat format = this.textureStage == TextureStage.SHADOWCOMP
+						? targets.shadow().format(index) : targets.format(index);
 				if (format == null) {
 					// The plan allocates everything a program of the place writes, so this is the
 					// plan disagreeing with itself. Refused here rather than at the first draw,
@@ -551,12 +552,15 @@ final class PackPass {
 
 		this.attachedViews.clear();
 		for (ChainPlan.Attachment attachment : this.attachments) {
-			this.attachedViews.add(view(targets, attachment));
+			this.attachedViews.add(this.textureStage == TextureStage.SHADOWCOMP
+					? targets.shadow().attachment(attachment.target(), attachment.side() == TargetSchedule.Side.ALT)
+					: view(targets, attachment));
 		}
 
 		PassDescriptor descriptor = PassDescriptor.create(this.label);
 		for (GpuTextureView view : this.attachedViews) {
-			descriptor.withColorAttachment(view, targets.takeClear(view));
+			descriptor.withColorAttachment(view, this.textureStage == TextureStage.SHADOWCOMP
+					? Optional.empty() : targets.takeClear(view));
 		}
 
 		// Always at the tail. The encoder asserts that attachment zero is there, and a pipeline
@@ -641,14 +645,15 @@ final class PackPass {
 			// An imageStore from a vertex or fragment stage writes the same half that a compute
 			// hanging off this pass would write. A final has no step, so it uses the frame's
 			// ending side. The descriptor mixins turn this binding into a storage image.
-			var image = TargetName.imageIndex(sampler);
-			if (image.isPresent()) {
-				int index = image.getAsInt();
+			var shadowImage = TargetName.shadowImageIndex(sampler);
+			var colourImage = TargetName.imageIndex(sampler);
+			if (colourImage.isPresent() || shadowImage.isPresent()) {
+				int index = shadowImage.orElseGet(() -> colourImage.getAsInt());
 				TargetSchedule.Side side = this.step == null
 						? (targets.schedule().flippedAtEnd().contains(index)
 								? TargetSchedule.Side.ALT : TargetSchedule.Side.MAIN)
 						: this.step.read(index);
-				TargetSurface target = targets.surface(index, side);
+				TargetSurface target = shadowImage.isPresent() ? targets.shadow().sampled(index) : targets.surface(index, side);
 				// Left unbound the draw would throw and stop the whole pack, so this program alone
 				// is not drawn, as a compute storing into such a target is not dispatched.
 				if (target == null || !target.storage()) {
@@ -795,7 +800,9 @@ final class PackPass {
 			boolean mipmaps = binding.kind() == SamplerPlan.Kind.SHADOW_DEPTH
 					? targets.shadow().depthMipmapped(
 							this.loaded.samplers().withoutTranslucents(binding.sampler()))
-					: surface != null && surface.chainWritten()
+					: binding.kind() == SamplerPlan.Kind.SHADOW_COLOUR
+							? targets.shadow().colourMipmapped(binding.index())
+							: surface != null && surface.chainWritten()
 							&& this.lodTargets.contains(binding.index());
 
 			// The noise image repeats and everything else clamps, which is Iris's choice and not a

@@ -12,6 +12,7 @@ import dev.vitrail.glsl.VendorExtensions;
 import dev.vitrail.pack.model.ProgramStage;
 import dev.vitrail.render.BufferBlending;
 import dev.vitrail.render.GeometryStage;
+import dev.vitrail.render.PrimitiveStages;
 import dev.vitrail.render.WideSamplerSets;
 import dev.vitrail.Vitrail;
 import org.lwjgl.system.MemoryStack;
@@ -140,6 +141,10 @@ public abstract class VulkanBackendMixin {
 	private static final VulkanFeature GEOMETRY_SHADER = new VulkanFeature(
 			VulkanFeatureSets.VK10_FEATURES_STRUCT, "geometryShader");
 
+	@Unique
+	private static final VulkanFeature TESSELLATION_SHADER = new VulkanFeature(
+			VulkanFeatureSets.VK10_FEATURES_STRUCT, "tessellationShader");
+
 	// The Vulkan stage bit of each stage a pack ships, to read the stages a device names.
 	@Unique
 	private static final Map<ProgramStage, Integer> STAGE_BITS = Map.of(
@@ -205,6 +210,8 @@ public abstract class VulkanBackendMixin {
 		enable(physical, features, WRITE_WITHOUT_FORMAT, enabled, VOXELS);
 		BufferBlending.serve(enable(physical, features, INDEPENDENT_BLEND, enabled, PER_BUFFER));
 		GeometryStage.serve(enable(physical, features, GEOMETRY_SHADER, enabled, GEOMETRY));
+		PrimitiveStages.tessellation = enable(physical, features, TESSELLATION_SHADER, enabled,
+				"packs requiring tessellation cannot run");
 		if (physical.hasDeviceExtension(PORTABILITY_EXTENSION)) {
 			enable(physical, features, MUTABLE_COMPARISON, enabled, COMPARISON);
 		}

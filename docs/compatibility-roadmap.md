@@ -95,12 +95,26 @@ pose, pack options and an event frame for comparison. [Multi-frame fixtures](tem
   Placing the light after frame 16 made it visible on frame 20 in both runs.
   Removing it after frame 65 cleared the marker on frames 68 and 70 respectively.
 
+## Shadow composites, tessellation, animated materials and sign text
+
+The same 640 by 360 scenes ran on Vitrail with Vulkan and Iris with OpenGL on an
+RTX 5080. Each pair captured 96 consecutive world renders. The reference builds
+were Iris 1.11.4 on Minecraft 26.2 and Iris 1.11.7 on 26.3.
+
+| Scene | Result on both game versions |
+| --- | --- |
+| Graphics `shadowcomp` | The probe alternated between RGB (0, 64, 191) and (255, 64, 191) on every frame. The green and blue channels check a mipmapped shadow attachment, an explicit flip override and compute reads and writes between and after graphics passes. |
+| Tessellated terrain | Alternating tessellation levels produced silhouettes of 114,665 and 115,362 pixels. Every covered pixel matched the Iris silhouette, both with a geometry shader and with evaluation feeding the fragment shader directly. At most one covered pixel per frame differed by more than one red-channel level. |
+| Animated PBR | Both renderers produced the same 12 normal and specular pairs in cycle order, including the interpolated values. The static material stayed constant. The comparison aligns the animation cycle since the two renderers can initialize the atlas on different ticks. On Vitrail each normal frame also matched its base colour throughout the capture. An additional 144-frame run on each renderer and version recovered all 12 pairs after resource reload. |
+| Sign text | A camera orbit viewed the fronts and backs of two standing signs with glowing and ordinary text in Latin and Chinese. Each run compared 78 views within 35 degrees of either face. In iterationRP and Complementary the largest horizontal or vertical difference between the median coloured glyph positions was 2.5 pixels, and 2 pixels across the 35 settled views. |
+
+The capture commands, diagnostic packs and comparison script are part of the
+[multi-frame fixtures](temporal-tests.md#shadow-composites-tessellation-materials-and-signs).
+
 ## Outstanding coverage and implementation
 
 | Feature or case | Required check |
 | --- | --- |
-| Graphics `shadowcomp*` programs and shadow-colour ping-pong | Draw distinct values into both halves, sample each flip, then check mip levels and interleaved compute. Both target packs use other stages for their graphics. [Shadow composite programs](https://shaders.properties/current/reference/programs/shadow_comp/) |
-| Tessellation control and evaluation | Link patch interfaces, set the patch topology, compare a displaced silhouette and gate the feature on device support. Neither target pack uses tessellation. |
-| Scaled geometry attachments, raw 1D and rectangle textures, animated PBR | Read back the dimensions, filtered samples and mip levels after resize. Match each animated PBR frame to its albedo. |
+| Scaled geometry attachments, raw 1D and rectangle textures | Read back the dimensions, filtered samples and mip levels after resize. |
 | Distant Horizons shadows | Exercise an off-camera distant caster and a separate distant water draw under a pack with `dh_shadow`. |
 | Loader and lifecycle coverage | The Fabric and NeoForge Gradle builds cover both game versions. Both loaders ran both target packs in-world. Other GPU vendors and modded dimensions need separate captures. |

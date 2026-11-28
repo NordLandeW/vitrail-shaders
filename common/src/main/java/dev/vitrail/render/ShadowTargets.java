@@ -174,6 +174,11 @@ final class ShadowTargets {
 	 * None of them carries a chain, and the directives that ask for one are read by nobody: see
 	 * {@link PackDirectives#shadowDepth(int)} for what Iris does with those names.
 	 */
+	private final Set<Integer> doubled;
+	private final Set<Integer> stored;
+	private final Set<Integer> mipped;
+	private final TargetSurface[] alternates = new TargetSurface[MAX_COLOURS];
+	private Set<Integer> readingAlt = Set.of();
 	private final TargetSurface[] colours = new TargetSurface[MAX_COLOURS];
 
 	/** The depth the world is drawn into, which the pack reads as {@code shadowtex0}. */
@@ -263,7 +268,11 @@ final class ShadowTargets {
 	 *                back, in that order
 	 */
 	ShadowTargets(int resolution, List<PackDirectives.ShadowColour> asked,
-			List<PackDirectives.ShadowDepth> depths, Set<Integer> named, int ceiling) {
+			List<PackDirectives.ShadowDepth> depths, Set<Integer> named, int ceiling,
+			Set<Integer> doubled, Set<Integer> stored, Set<Integer> mipped) {
+		this.doubled = doubled;
+		this.stored = stored;
+		this.mipped = mipped;
 		// Clamped rather than refused: a directive that survived a setting nobody expanded can be
 		// any number at all, and a shadow map is not worth taking the pack down for.
 		this.resolution = Math.clamp(resolution, 1, MAX_RESOLUTION);
@@ -406,8 +415,14 @@ final class ShadowTargets {
 					: this.depthView;
 
 			for (int index : this.live) {
-				this.colours[index] = new TargetSurface("Vitrail shadowcolor" + index,
-						this.formats.get(index), false, this.resolution, this.resolution);
+				GpuFormat format = this.formats.get(index);
+				boolean storage = this.stored.contains(index) && GpuFormats.storageCapable(format);
+				this.colours[index] = new TargetSurface("Vitrail shadowcolor" + index, format,
+						this.mipped.contains(index), storage, this.resolution, this.resolution);
+				if (this.doubled.contains(index)) {
+					this.alternates[index] = new TargetSurface("Vitrail alternate shadowcolor" + index,
+							format, this.mipped.contains(index), storage, this.resolution, this.resolution);
+				}
 				this.unstarted[index] = true;
 			}
 
@@ -495,7 +510,7 @@ final class ShadowTargets {
 				continue;
 			}
 
-			GpuTextureView view = colour(index);
+			GpuTextureView view = attachment(index, false);
 			if (view == null) {
 				continue;
 			}
@@ -530,6 +545,7 @@ final class ShadowTargets {
 	}
 
 	private void stash() {
+		this.readingAlt = Set.of();
 		this.copied = false;
 		this.pendingDepth = false;
 		for (int index : this.live) {
@@ -550,6 +566,10 @@ final class ShadowTargets {
 		for (int index : this.live) {
 			if (this.colours[index] != null && wanted(index)) {
 				this.pendingColour[index] = this.clearColours.get(index);
+				if (this.alternates[index] != null) {
+					RenderSystem.getDevice().createCommandEncoder().clearColorTexture(
+							this.alternates[index].texture(), this.clearColours.get(index));
+				}
 			}
 		}
 	}
@@ -805,9 +825,33 @@ final class ShadowTargets {
 			return null;
 		}
 
-		TargetSurface surface = this.colours[index];
+		TargetSurface surface = sampled(index);
 
 		return surface == null ? null : surface.view();
+	}
+
+	boolean colourMipmapped(int index) {
+		return index >= 0 && index < this.ceiling && sampled(index) != null && sampled(index).chainWritten();
+	}
+
+	void readAlt(Set<Integer> indices) {
+		this.readingAlt = indices;
+	}
+
+	TargetSurface sampled(int index) {
+		if (index < 0 || index >= this.ceiling) {
+			return null;
+		}
+		return this.readingAlt.contains(index) ? this.alternates[index] : this.colours[index];
+	}
+
+	GpuTextureView attachment(int index, boolean alt) {
+		TargetSurface target = alt ? this.alternates[index] : this.colours[index];
+		if (target == null) {
+			return null;
+		}
+		target.chainWritten(false);
+		return target.storageView();
 	}
 
 	int resolution() {
@@ -856,6 +900,10 @@ final class ShadowTargets {
 		}
 
 		for (int index = 0; index < MAX_COLOURS; index++) {
+			if (this.alternates[index] != null) {
+				this.alternates[index].close();
+				this.alternates[index] = null;
+			}
 			if (this.colours[index] != null) {
 				this.colours[index].close();
 				this.colours[index] = null;

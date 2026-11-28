@@ -122,6 +122,16 @@ public final class TargetSchedule {
 	 */
 	public static TargetSchedule of(List<Step> steps, List<ShaderProperties.FlipDirective> explicit,
 			List<String> passing) {
+		return of(steps, explicit, passing, PRE_STAGES);
+	}
+
+	static TargetSchedule shadow(List<Step> steps, List<ShaderProperties.FlipDirective> flips,
+			List<String> passing) {
+		return of(steps, flips, passing, List.of("shadowcomp"));
+	}
+
+	private static TargetSchedule of(List<Step> steps, List<ShaderProperties.FlipDirective> explicit,
+			List<String> passing, List<String> stages) {
 		Map<String, Map<Integer, Boolean>> forced = byProgram(explicit);
 		Set<Integer> flipped = new LinkedHashSet<>();
 		Set<Integer> doubled = new TreeSet<>();
@@ -140,11 +150,11 @@ public final class TargetSchedule {
 			// flippedAfterTranslucent at: the deferred renderer has played its own pre directives
 			// and run, and the composite renderer has not yet played its.
 			if (afterDeferred == null && reached > deferredRank) {
-				opened = openStages(opened, deferredRank, forced, flipped, doubled);
+				opened = openStages(stages, opened, deferredRank, forced, flipped, doubled);
 				afterDeferred = sortedCopy(flipped);
 			}
 
-			opened = openStages(opened, reached, forced, flipped, doubled);
+			opened = openStages(stages, opened, reached, forced, flipped, doubled);
 
 			// Its stage is open and no pass of it has run, which is where Iris takes the snapshot
 			// it hands a compute whose program has no valid source. Recorded and not bound: a step
@@ -199,11 +209,11 @@ public final class TargetSchedule {
 		// and the snapshot is still taken: a place running nothing past the deferreds still draws
 		// its translucents, on the halves the walk stands at when the deferred stage has opened.
 		if (afterDeferred == null) {
-			opened = openStages(opened, deferredRank, forced, flipped, doubled);
+			opened = openStages(stages, opened, deferredRank, forced, flipped, doubled);
 			afterDeferred = sortedCopy(flipped);
 		}
 
-		openStages(opened, Integer.MAX_VALUE, forced, flipped, doubled);
+		openStages(stages, opened, Integer.MAX_VALUE, forced, flipped, doubled);
 
 		return new TargetSchedule(bound, doubled, flipped, afterDeferred, forced, halves);
 	}
@@ -264,11 +274,11 @@ public final class TargetSchedule {
 	 * @param reached the frame rank the walk has arrived at
 	 * @return the new first stage not yet opened
 	 */
-	private static int openStages(int opened, int reached,
+	private static int openStages(List<String> stages, int opened, int reached,
 			Map<String, Map<Integer, Boolean>> forced, Set<Integer> flipped, Set<Integer> doubled) {
 		int next = opened;
-		while (next < PRE_STAGES.size() && ProgramNames.frameRank(PRE_STAGES.get(next)) <= reached) {
-			forced.getOrDefault(PRE_STAGES.get(next) + PRE, Map.of()).forEach((index, shouldFlip) -> {
+		while (next < stages.size() && ProgramNames.frameRank(stages.get(next)) <= reached) {
+			forced.getOrDefault(stages.get(next) + PRE, Map.of()).forEach((index, shouldFlip) -> {
 				if (shouldFlip) {
 					flip(flipped, index);
 					// Nothing else will double it: no step writes it, so without this the alternate

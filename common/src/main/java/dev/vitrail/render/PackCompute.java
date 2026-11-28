@@ -122,7 +122,7 @@ final class PackCompute implements AutoCloseable {
 	private static final Pattern COLOUR_IMAGE = Pattern.compile("\\bcolorimg(\\d+)\\b");
 
 	/** The shadow computes, dispatched after shadow geometry. */
-	private final List<Pass> passes;
+	private final Map<String, List<Pass>> shadowPasses = new LinkedHashMap<>();
 	private final List<Pass> setup;
 	private int setupWidth;
 	private int setupHeight;
@@ -151,14 +151,18 @@ final class PackCompute implements AutoCloseable {
 	/** The targets some compute writes as {@code colorimgN}, which are created writable for it. */
 	private final Set<Integer> storageTargets;
 
-	private boolean announced;
 
 	/** The passes whose computes have been announced once, which is once per pass and not per frame. */
 	private final Set<String> announcedChains = new LinkedHashSet<>();
 
 	private PackCompute(List<Pass> passes, List<Pass> setup, Map<String, List<Pass>> chained,
 			Map<String, List<Pass>> alone, Set<Integer> storageTargets) {
-		this.passes = List.copyOf(passes);
+		for (Pass pass : passes) {
+			String base = ProgramNames.parse(pass.name).orElseThrow().baseName();
+			this.shadowPasses.computeIfAbsent(base, _ -> new ArrayList<>()).add(pass);
+		}
+		this.shadowPasses.values().forEach(list -> list.sort(
+				Comparator.comparing(pass -> ProgramNames.computeLetter(pass.name))));
 		this.setup = List.copyOf(setup);
 		this.chained = Map.copyOf(chained);
 		this.alone = Map.copyOf(alone);
@@ -476,12 +480,17 @@ final class PackCompute implements AutoCloseable {
 		this.setupHeight = targets.screenHeight();
 	}
 
-	void dispatch(PackValues values, ColorTargets targets) {
+	Set<String> shadowPrograms() {
+		return this.shadowPasses.keySet();
+	}
+
+	void dispatch(String program, PackValues values, ColorTargets targets) {
+		List<Pass> passes = this.shadowPasses.get(program);
 		// A frame the targets refused is one no pass of the chain draws, and this dispatch runs
 		// ahead of the call that would refuse it again, and of the first call of all after a
 		// load: a compute pushed here would be handed names nothing stands behind, each thrown
 		// and said once, over a frame nothing reads.
-		if (this.passes.isEmpty() || !targets.usable()) {
+		if (passes == null || !targets.usable()) {
 			return;
 		}
 
@@ -523,7 +532,7 @@ final class PackCompute implements AutoCloseable {
 		RenderTarget main = minecraft == null ? null : minecraft.gameRenderer.mainRenderTarget();
 		int width = main == null ? 0 : main.width;
 		int height = main == null ? 0 : main.height;
-		for (Pass pass : this.passes) {
+		for (Pass pass : passes) {
 			try {
 				pass.dispatch(vulkan, recorder, commands, values, targets, width, height, null, null, null);
 			} catch (GpuDeviceLossException e) {
@@ -533,16 +542,9 @@ final class PackCompute implements AutoCloseable {
 					Vitrail.logger().warn("shadow compute {} failed: {}", pass.path, e.toString());
 				}
 			}
-		}
-
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			afterCompute(commands, stack);
-		}
-
-		if (!this.announced) {
-			this.announced = true;
-			Vitrail.logger().info("Dispatched {} shadow compute pass(es) after shadow geometry",
-					this.passes.size());
+			try (MemoryStack stack = MemoryStack.stackPush()) {
+				afterCompute(commands, stack);
+			}
 		}
 	}
 
@@ -568,7 +570,7 @@ final class PackCompute implements AutoCloseable {
 		this.setupWidth = 0;
 		this.setupHeight = 0;
 		this.setup.forEach(Pass::close);
-		this.passes.forEach(Pass::close);
+		this.shadowPasses.values().forEach(list -> list.forEach(Pass::close));
 		this.chained.values().forEach(list -> list.forEach(Pass::close));
 		this.alone.values().forEach(list -> list.forEach(Pass::close));
 	}
@@ -670,8 +672,11 @@ final class PackCompute implements AutoCloseable {
 		// it is filled at the tail of the stage that drew it and stands for the whole frame, so a
 		// compute reads it exactly as the pass it hangs off does. Nothing else a compute binds
 		// carries a chain a dispatch could safely climb.
-		boolean mipmaps = !noise && samplers.binding(name).kind() == SamplerPlan.Kind.SHADOW_DEPTH
-				&& targets.shadow().depthMipmapped(samplers.withoutTranslucents(name));
+		boolean mipmaps = switch (samplers.binding(name).kind()) {
+			case SHADOW_DEPTH -> targets.shadow().depthMipmapped(samplers.withoutTranslucents(name));
+			case SHADOW_COLOUR -> targets.shadow().colourMipmapped(samplers.binding(name).index());
+			default -> false;
+		};
 
 		return ((VulkanGpuSampler) PackPass.sampler(noise, filter, mipmaps)).vkSampler();
 	}
@@ -684,13 +689,12 @@ final class PackCompute implements AutoCloseable {
 	 */
 	private static void afterShadowGeometry(VkCommandBuffer commands, MemoryStack stack) {
 		shaderBarrier(commands, stack,
-				VK13.VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT
+				VK13.VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK13.VK_PIPELINE_STAGE_2_TRANSFER_BIT
 						| VK13.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-				VK13.VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
-						| VK13.VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+				VK13.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK13.VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+						| VK13.VK_ACCESS_2_TRANSFER_WRITE_BIT | VK13.VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
 				VK13.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-				VK13.VK_ACCESS_2_SHADER_STORAGE_READ_BIT
-						| VK13.VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
+				VK13.VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK13.VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
 						| VK13.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 	}
 
@@ -701,9 +705,10 @@ final class PackCompute implements AutoCloseable {
 	private static void afterCompute(VkCommandBuffer commands, MemoryStack stack) {
 		shaderBarrier(commands, stack, VK13.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
 				VK13.VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-				VK13.VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT
+				VK13.VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK13.VK_PIPELINE_STAGE_2_TRANSFER_BIT
 						| VK13.VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-				VK13.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
+				VK13.VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK13.VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT
+						| VK13.VK_ACCESS_2_TRANSFER_READ_BIT | VK13.VK_ACCESS_2_SHADER_SAMPLED_READ_BIT
 						| VK13.VK_ACCESS_2_SHADER_STORAGE_READ_BIT
 						| VK13.VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 	}
@@ -1069,7 +1074,7 @@ final class PackCompute implements AutoCloseable {
 				ComputeShader.Binding entry = this.entries.get(i);
 				boolean storage = CustomImages.storage(entry.name())
 						|| StorageImages.storageBinding(entry.name())
-						|| COLOUR_IMAGE.matcher(entry.name()).matches();
+						|| TargetName.storageImage(entry.name());
 				int type;
 				if (entry.buffer()) {
 					type = StorageBuffers.named(entry.name()) || servesShared(entry.name())
@@ -1229,7 +1234,8 @@ final class PackCompute implements AutoCloseable {
 					continue;
 				}
 
-				if (bound == null && step != null && colourTarget(write, imageInfo, entry.name(), targets,
+				if (bound == null && (step != null || TargetName.shadowImageIndex(entry.name()).isPresent())
+						&& colourTarget(write, imageInfo, entry.name(), targets,
 						this.compute.loaded().samplers(), step, this.program)) {
 					continue;
 				}
@@ -1354,10 +1360,11 @@ final class PackCompute implements AutoCloseable {
 		private static boolean colourTarget(VkWriteDescriptorSet write,
 				VkDescriptorImageInfo.Buffer imageInfo, String name, ColorTargets targets,
 				SamplerPlan samplers, TargetSchedule.Bound step, String program) {
-			Matcher image = COLOUR_IMAGE.matcher(name);
-			if (image.matches()) {
-				int index = Integer.parseInt(image.group(1));
-				TargetSurface surface = targets.surface(index, step.read(index));
+			OptionalInt shadowImage = TargetName.shadowImageIndex(name);
+			OptionalInt image = TargetName.imageIndex(name);
+			if (shadowImage.isPresent() || image.isPresent()) {
+				TargetSurface surface = shadowImage.isPresent() ? targets.shadow().sampled(shadowImage.getAsInt())
+						: targets.surface(image.getAsInt(), step.read(image.getAsInt()));
 				if (surface == null || !surface.storage()
 						|| !(surface.storageView() instanceof VulkanGpuTextureView view)) {
 					throw new IllegalStateException(name + " is not a target created writable from "

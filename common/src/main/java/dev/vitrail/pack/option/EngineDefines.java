@@ -115,14 +115,21 @@ public final class EngineDefines {
 	 */
 	public record Environment(int mcVersion, Os os, String vendorName, String rendererName,
 			int mipmapLevel, boolean distantHorizons, Map<String, Integer> biomes,
-			List<String> biomeCategories, TextureFormat textureFormat, boolean bufferBlending) {
+			List<String> biomeCategories, TextureFormat textureFormat, boolean bufferBlending, boolean tessellation) {
+
+		public Environment(int mcVersion, Os os, String vendorName, String rendererName,
+				int mipmapLevel, boolean distantHorizons, Map<String, Integer> biomes,
+				List<String> biomeCategories, TextureFormat textureFormat, boolean bufferBlending) {
+			this(mcVersion, os, vendorName, rendererName, mipmapLevel, distantHorizons, biomes,
+					biomeCategories, textureFormat, bufferBlending, false);
+		}
 
 		/** What a caller with no resource pack to ask hands over: {@link #of}, and the harness. */
 		public Environment(int mcVersion, Os os, String vendorName, String rendererName,
 				int mipmapLevel, boolean distantHorizons, Map<String, Integer> biomes,
 				List<String> biomeCategories) {
 			this(mcVersion, os, vendorName, rendererName, mipmapLevel, distantHorizons, biomes,
-					biomeCategories, null, false);
+					biomeCategories, null, false, false);
 		}
 
 		public static Environment of(int mcVersion) {
@@ -131,11 +138,18 @@ public final class EngineDefines {
 		}
 	}
 
-	/** Device capabilities shared by properties, shader macros and required-feature validation. */
 	public static Set<String> supportedFeatures(boolean bufferBlending) {
+		return supportedFeatures(bufferBlending, false);
+	}
+
+	/** Device capabilities shared by properties, shader macros and required-feature validation. */
+	public static Set<String> supportedFeatures(boolean bufferBlending, boolean tessellation) {
 		Set<String> features = new LinkedHashSet<>(List.of("BLOCK_EMISSION_ATTRIBUTE", "CAN_DISABLE_WEATHER",
 				"COMPUTE_SHADERS", "CUSTOM_IMAGES", "ENTITY_TRANSLUCENT", "FADE_VARIABLE", "HIGHER_SHADOWCOLOR",
 				"REVERSED_CULLING", "SEPARATE_HARDWARE_SAMPLERS", "SSBO", "TEXTURE_FILTERING"));
+		if (tessellation) {
+			features.add("TESSELLATION_SHADERS");
+		}
 		if (bufferBlending) {
 			features.add("PER_BUFFER_BLENDING");
 		}
@@ -190,7 +204,7 @@ public final class EngineDefines {
 		// it is also a promise, and every one of those has to work before it can stay.
 		defines.put("IS_IRIS", "");
 
-		for (String feature : supportedFeatures(environment.bufferBlending())) {
+		for (String feature : supportedFeatures(environment.bufferBlending(), environment.tessellation())) {
 			defines.put("IRIS_FEATURE_" + feature, "");
 		}
 

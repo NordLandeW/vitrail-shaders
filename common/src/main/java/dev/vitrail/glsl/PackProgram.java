@@ -3,6 +3,7 @@ package dev.vitrail.glsl;
 import dev.vitrail.pack.option.OptionIndex;
 import dev.vitrail.pack.option.OptionValue;
 import dev.vitrail.pack.option.SettingSet;
+import dev.vitrail.pack.option.EngineDefines;
 import dev.vitrail.pack.model.AlphaTest;
 import dev.vitrail.pack.program.ChainFilter;
 import dev.vitrail.pack.program.ProgramResolver;
@@ -375,7 +376,7 @@ public final class PackProgram {
 					properties.optionalFeatures());
 			IncludeExpander expander = new IncludeExpander(source, settings);
 
-			Map<ProgramStage, ExpandedUnit> units = read(source, expander, path);
+			Map<ProgramStage, ExpandedUnit> units = read(source, expander, path, properties);
 
 			// Both halves or nothing. Iris carries a default vertex shader for packs old enough to
 			// ship only a fragment one; that is a compatibility case and not this one.
@@ -980,7 +981,7 @@ public final class PackProgram {
 			// gbuffers_terrain moves both halves of the chunk pass with one line.
 			String servedBy = resolution.get().servedBy();
 			String path = pathOf(place, servedBy);
-			Map<ProgramStage, ExpandedUnit> units = read(source, expander, path);
+			Map<ProgramStage, ExpandedUnit> units = read(source, expander, path, properties);
 			if (!units.containsKey(ProgramStage.VERTEX) || !units.containsKey(ProgramStage.FRAGMENT)) {
 				continue;
 			}
@@ -1104,7 +1105,7 @@ public final class PackProgram {
 			// dh_terrain and no dh_water draws its far water with the first.
 			String servedBy = resolution.get().servedBy();
 			String path = pathOf(place, servedBy);
-			Map<ProgramStage, ExpandedUnit> units = read(source, expander, path);
+			Map<ProgramStage, ExpandedUnit> units = read(source, expander, path, properties);
 			if (!units.containsKey(ProgramStage.VERTEX)
 					|| !units.containsKey(ProgramStage.FRAGMENT)) {
 				continue;
@@ -1233,7 +1234,7 @@ public final class PackProgram {
 
 			String path = pathOf(place, resolution.get().servedBy());
 			if (!expanded.containsKey(path)) {
-				expanded.put(path, read(source, expander, path));
+				expanded.put(path, read(source, expander, path, properties));
 			}
 
 			Map<ProgramStage, ExpandedUnit> units = expanded.get(path);
@@ -1297,7 +1298,7 @@ public final class PackProgram {
 		}
 
 		String path = pathOf(place, resolution.get().servedBy());
-		Map<ProgramStage, ExpandedUnit> units = read(source, expander, path);
+		Map<ProgramStage, ExpandedUnit> units = read(source, expander, path, properties);
 		if (!units.containsKey(ProgramStage.VERTEX) || !units.containsKey(ProgramStage.FRAGMENT)) {
 			return Optional.empty();
 		}
@@ -1427,7 +1428,7 @@ public final class PackProgram {
 			String servedBy = resolution.get().servedBy();
 			String path = pathOf(place, servedBy);
 			if (!expanded.containsKey(path)) {
-				expanded.put(path, read(source, expander, path));
+				expanded.put(path, read(source, expander, path, properties));
 			}
 
 			Map<ProgramStage, ExpandedUnit> units = expanded.get(path);
@@ -1577,9 +1578,9 @@ public final class PackProgram {
 		// zip closed behind us invalidates every path taken from it.
 		SourceMentions mentions = SourceMentions.of(source, SETTLED_EARLY);
 		Map<String, ProgramTranslator.TranslatedProgram> translated = new LinkedHashMap<>();
-		for (String name : targets.running()) {
+		for (String name : targets.fullscreenPrograms()) {
 			String path = pathOf(place, name);
-			Map<ProgramStage, ExpandedUnit> units = read(source, expander, path);
+			Map<ProgramStage, ExpandedUnit> units = read(source, expander, path, properties);
 			if (!units.containsKey(ProgramStage.VERTEX) || !units.containsKey(ProgramStage.FRAGMENT)) {
 				throw new IOException(path + " is meant to run and " + source.packName()
 						+ " does not serve both of its stages");
@@ -1608,7 +1609,7 @@ public final class PackProgram {
 				refusals, families);
 
 		Map<String, Loaded> loaded = new LinkedHashMap<>();
-		for (String name : targets.running()) {
+		for (String name : targets.fullscreenPrograms()) {
 			ProgramTranslator.TranslatedProgram program = translated.get(name);
 			if (program == null) {
 				// The second walk reads the same files with the same ranks and only ever takes
@@ -1786,12 +1787,26 @@ public final class PackProgram {
 	}
 
 	private static Map<ProgramStage, ExpandedUnit> read(ShaderPackSource source,
-			IncludeExpander expander, String path) throws IOException {
+			IncludeExpander expander, String path, ShaderProperties properties) throws IOException {
 		Map<ProgramStage, ExpandedUnit> units = new LinkedHashMap<>();
 		for (ProgramStage stage : STAGES) {
 			Optional<Path> file = source.file(path + "." + stage.extension());
 			if (file.isPresent()) {
 				units.put(stage, expander.expand(file.get()));
+			}
+		}
+
+		String name = programOf(path);
+		if ((name.startsWith("gbuffers_") || name.equals("shadow") || name.startsWith("shadow_"))
+				&& properties.declares("TESSELLATION_SHADERS") && EngineDefines.machine().tessellation()) {
+			for (ProgramStage stage : List.of(ProgramStage.TESSELLATION_CONTROL, ProgramStage.TESSELLATION_EVALUATION)) {
+				Optional<Path> file = source.file(path + "." + stage.extension());
+				if (file.isPresent()) {
+					units.put(stage, expander.expand(file.get()));
+				}
+			}
+			if (units.containsKey(ProgramStage.TESSELLATION_CONTROL) != units.containsKey(ProgramStage.TESSELLATION_EVALUATION)) {
+				throw new IOException(path + " needs both tessellation control and evaluation stages");
 			}
 		}
 

@@ -60,7 +60,7 @@ public abstract class VulkanBindGroupLayoutMixin {
 		Entry entry = CURRENT.get();
 		if (type == 1 && entry != null && (StorageImages.storageBinding(entry.name())
 				|| CustomImages.storage(entry.name())
-				|| TargetName.imageIndex(entry.name()).isPresent())) {
+				|| TargetName.storageImage(entry.name()))) {
 			type = 3;
 		}
 
@@ -91,7 +91,7 @@ public abstract class VulkanBindGroupLayoutMixin {
 			VkDescriptorSetLayoutBinding binding, int flags,
 			Operation<VkDescriptorSetLayoutBinding> original) {
 		return original.call(binding,
-				GeometryStage.buildingHere() ? flags | GeometryStage.STAGE_BIT : flags);
+				flags | GeometryStage.stageMask());
 	}
 
 	/**

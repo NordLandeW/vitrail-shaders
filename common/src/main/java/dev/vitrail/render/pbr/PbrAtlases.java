@@ -69,6 +69,13 @@ public final class PbrAtlases {
 
 	private static EngineDefines.TextureFormat format;
 
+	public static void tick(Identifier atlas) {
+		PbrAtlas maps = ATLASES.get(atlas);
+		if (maps != null) {
+			maps.tick();
+		}
+	}
+
 	private PbrAtlases() {
 	}
 

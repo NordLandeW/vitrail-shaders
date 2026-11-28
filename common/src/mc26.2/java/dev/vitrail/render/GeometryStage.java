@@ -22,10 +22,8 @@ import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 /**
  * The geometry stage a pack ships, bound between the vertex stage and the fragment stage of the
@@ -87,14 +85,6 @@ import java.util.WeakHashMap;
  */
 public final class GeometryStage {
 
-	/** {@code VK_SHADER_STAGE_GEOMETRY_BIT}. */
-	public static final int STAGE_BIT = VK12.VK_SHADER_STAGE_GEOMETRY_BIT;
-
-	/**
-	 * The name of a reflected input or output variable. The record is package-private in the game
-	 * and NeoForge refuses a second export of that package, which is why {@link ComputeShader}
-	 * reads its neighbours the same way.
-	 */
 	private static final Method VARIABLE_NAME;
 
 	static {
@@ -107,19 +97,9 @@ public final class GeometryStage {
 		}
 	}
 
-	/**
-	 * The stage each pipeline ships, weak on the pipeline for the reason {@link ShadowCompare}'s
-	 * registry is: the entry describes the pipeline's lifetime and goes with it on a pack change.
-	 */
-	private static final Map<RenderPipeline, String> SHIPPED =
-			Collections.synchronizedMap(new WeakHashMap<>());
-
-	/** Whether anything is filed at all, so the compile road asks one flag before the map. */
-	private static volatile boolean noted;
-
 	private static volatile boolean served;
 
-	private static final ThreadLocal<Boolean> COMPILING = new ThreadLocal<>();
+	private static final ThreadLocal<PrimitiveStages> COMPILING = new ThreadLocal<>();
 
 	private static final ThreadLocal<InFlight> BUILDING = new ThreadLocal<>();
 
@@ -131,16 +111,12 @@ public final class GeometryStage {
 
 		private final RenderPipeline pipeline;
 
-		private IntermediaryShaderModule module;
-
-		/** Kept so that a build abandoned after the device module was made can still free it. */
+		private final Map<PrimitiveStages, IntermediaryShaderModule> modules = new java.util.EnumMap<>(PrimitiveStages.class);
+		private final Map<PrimitiveStages, Long> handles = new java.util.EnumMap<>(PrimitiveStages.class);
 		private VulkanDevice device;
 
-		private long handle;
-
-		private InFlight(RenderPipeline pipeline, IntermediaryShaderModule module) {
+		private InFlight(RenderPipeline pipeline) {
 			this.pipeline = pipeline;
-			this.module = module;
 		}
 	}
 
@@ -154,6 +130,7 @@ public final class GeometryStage {
 	}
 
 	public static void configure(RenderPipeline.Builder builder, PackProgram.Loaded loaded) {
+		PrimitiveStages.configure(builder, loaded);
 		if (served && loaded.program().stages().containsKey(ProgramStage.GEOMETRY)) {
 			builder.withShaderDefine("VITRAIL_NATIVE_GEOMETRY");
 		}
@@ -179,6 +156,7 @@ public final class GeometryStage {
 	 * @return whether this program can be drawn here
 	 */
 	public static boolean note(RenderPipeline pipeline, String path, PackProgram.Loaded loaded) {
+		PrimitiveStages.register(pipeline, loaded, served);
 		TranslatedUnit unit = loaded.program().stages().get(ProgramStage.GEOMETRY);
 		if (unit == null) {
 			return true;
@@ -192,7 +170,6 @@ public final class GeometryStage {
 			return false;
 		}
 
-		file(pipeline, unit);
 
 		return true;
 	}
@@ -219,6 +196,7 @@ public final class GeometryStage {
 	 * @return the text to compile the fragment stage from, or null to set the program aside
 	 */
 	public static String fragment(RenderPipeline pipeline, String path, PackProgram.Loaded loaded) {
+		PrimitiveStages.register(pipeline, loaded, served);
 		String fragment = loaded.program().stages().get(ProgramStage.FRAGMENT).text();
 		TranslatedUnit unit = loaded.program().stages().get(ProgramStage.GEOMETRY);
 		if (unit == null) {
@@ -226,7 +204,6 @@ public final class GeometryStage {
 		}
 
 		if (served) {
-			file(pipeline, unit);
 
 			return fragment;
 		}
@@ -247,10 +224,7 @@ public final class GeometryStage {
 		return fold.fragment();
 	}
 
-	private static void file(RenderPipeline pipeline, TranslatedUnit unit) {
-		SHIPPED.put(pipeline, unit.text());
-		noted = true;
-	}
+
 
 	/**
 	 * The geometry stage preprocessed under the pipeline's defines and handed to the fold. A
@@ -303,16 +277,10 @@ public final class GeometryStage {
 	 * layout and nothing the middle stage depends on, so the text is the base's.
 	 */
 	public static void noteBeside(RenderPipeline variant, RenderPipeline base) {
-		String text = SHIPPED.get(base);
-		if (text != null) {
-			SHIPPED.put(variant, text);
-		}
+		PrimitiveStages.beside(variant, base);
 	}
 
-	/** Whether any pipeline ships one, asked before the per-pipeline question is worth asking. */
-	public static boolean noted() {
-		return noted;
-	}
+
 
 	/**
 	 * Compiles the geometry stage of the pipeline being built, and holds it on this thread until
@@ -323,53 +291,49 @@ public final class GeometryStage {
 	 * here rather than at the point it was abandoned: that point is an exception path with no
 	 * device in hand, and a stage module bound into no pipeline holds nothing but its own memory.
 	 */
-	public static IntermediaryShaderModule begin(GlslCompiler compiler, RenderPipeline pipeline)
-			throws ShaderCompileException {
+	public static void begin(GlslCompiler compiler, RenderPipeline pipeline) throws ShaderCompileException {
 		abandon();
-		if (!noted) {
-			return null;
+		var sources = PrimitiveStages.sources(pipeline);
+		if (sources.isEmpty()) {
+			return;
 		}
-
-		String text = SHIPPED.get(pipeline);
-		if (text == null) {
-			return null;
-		}
-
-		IntermediaryShaderModule module;
-		COMPILING.set(Boolean.TRUE);
+		InFlight flight = new InFlight(pipeline);
+		BUILDING.set(flight);
 		try {
-			module = compiler.createIntermediary(pipeline.getLocation().toDebugFileName() + "/gsh",
-					GlslPreprocessor.injectDefines(text, pipeline.getShaderDefines()),
-					ShaderType.VERTEX);
+			for (var entry : sources.entrySet()) {
+				PrimitiveStages stage = entry.getKey();
+				COMPILING.set(stage);
+				var module = compiler.createIntermediary(pipeline.getLocation().toDebugFileName() + "/stage."
+						+ stage.stage.extension(), GlslPreprocessor.injectDefines(entry.getValue(),
+								pipeline.getShaderDefines()), ShaderType.VERTEX);
+				flight.modules.put(stage, module);
+			}
+		} catch (ShaderCompileException | RuntimeException | Error failure) {
+			abandon();
+			throw failure;
 		} finally {
 			COMPILING.remove();
 		}
-
-		BUILDING.set(new InFlight(pipeline, module));
-
-		return module;
 	}
 
-	/** Whether the unit shaderc is being asked for right now is a geometry stage. */
-	public static boolean compiling() {
-		return Boolean.TRUE.equals(COMPILING.get());
+	public static PrimitiveStages compiling() {
+		return COMPILING.get();
 	}
 
-	/** The module this thread is building into its pipeline, or null. */
-	public static IntermediaryShaderModule building() {
+	public static java.util.Collection<IntermediaryShaderModule> building() {
 		InFlight flight = BUILDING.get();
-
-		return flight == null ? null : flight.module;
+		return flight == null ? List.of() : flight.modules.values();
 	}
 
-	/**
-	 * Whether the pipeline this thread is building carries a geometry stage, asked by the bind
-	 * group layout so the stage bit lands on the layouts that need it and on no others. True from
-	 * the moment the unit is compiled until the pipeline has taken it, which spans the one call
-	 * that creates the layout.
-	 */
-	public static boolean buildingHere() {
-		return BUILDING.get() != null;
+	public static int stageMask() {
+		InFlight flight = BUILDING.get();
+		int mask = 0;
+		if (flight != null) {
+			for (var stage : PrimitiveStages.sources(flight.pipeline).keySet()) {
+				mask |= stage.mask;
+			}
+		}
+		return mask;
 	}
 
 	/** The names of a module's outputs, in the order {@code createFromSpirv} numbered them. */
@@ -393,14 +357,15 @@ public final class GeometryStage {
 	 */
 	public static void built(VulkanDevice device) {
 		InFlight flight = BUILDING.get();
-		if (flight == null || flight.module == null) {
+		if (flight == null) {
 			return;
 		}
-
 		flight.device = device;
-		flight.handle = flight.module.createVulkanShaderModule(device);
-		flight.module.close();
-		flight.module = null;
+		for (var entry : flight.modules.entrySet()) {
+			flight.handles.put(entry.getKey(), entry.getValue().createVulkanShaderModule(device));
+		}
+		flight.modules.values().forEach(IntermediaryShaderModule::close);
+		flight.modules.clear();
 	}
 
 	/**
@@ -408,10 +373,10 @@ public final class GeometryStage {
 	 * Answers zero for any pipeline but the one this thread is building, so a leftover cannot be
 	 * bound into a neighbour.
 	 */
-	public static long pending(RenderPipeline pipeline) {
+	public static Map<PrimitiveStages, Long> pending(RenderPipeline pipeline) {
 		InFlight flight = BUILDING.get();
 
-		return flight != null && flight.pipeline == pipeline ? flight.handle : 0L;
+		return flight != null && flight.pipeline == pipeline ? flight.handles : Map.of();
 	}
 
 	/**
@@ -449,18 +414,15 @@ public final class GeometryStage {
 	}
 
 	private static void free(InFlight flight) {
-		if (flight.module != null) {
-			flight.module.close();
-		}
-
-		if (flight.handle != 0L && flight.device != null) {
-			VK12.vkDestroyShaderModule(flight.device.vkDevice(), flight.handle, null);
+		flight.modules.values().forEach(IntermediaryShaderModule::close);
+		for (long handle : flight.handles.values()) {
+			VK12.vkDestroyShaderModule(flight.device.vkDevice(), handle, null);
 		}
 	}
 
 	/** Called when the client shuts down. */
 	public static void close() {
-		SHIPPED.clear();
-		noted = false;
+		abandon();
+		PrimitiveStages.clear();
 	}
 }

@@ -347,7 +347,7 @@ public final class PackChoice {
 			// that wrote what that message told it to would be refused here on a name this engine
 			// serves. ShaderProperties.declares already reads the same lists that way.
 			Set<String> served = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-			served.addAll(EngineDefines.supportedFeatures(BufferBlending.served()));
+			served.addAll(EngineDefines.supportedFeatures(BufferBlending.served(), PrimitiveStages.tessellation));
 
 			required.removeIf(served::contains);
 

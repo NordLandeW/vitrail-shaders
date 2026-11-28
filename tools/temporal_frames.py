@@ -24,7 +24,7 @@ def box(value):
     return x, y, x + width, y + height
 
 
-def frames(directory):
+def frames(directory, *, resume_after=None):
     files = []
     for path in directory.glob("frame_*.png"):
         match = re.fullmatch(r"frame_([0-9]+)\.png", path.name)
@@ -35,7 +35,7 @@ def frames(directory):
     if len(files) < max(LAGS) + 1:
         raise ValueError("need at least nine frames")
     for (old, _), (new, _) in zip(files, files[1:]):
-        if new != old + 1:
+        if new != old + 1 and not (resume_after is not None and old <= resume_after < new):
             raise ValueError(f"nonconsecutive frame IDs: {old}, {new}")
     return files
 

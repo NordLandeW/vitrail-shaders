@@ -102,7 +102,7 @@ public abstract class VulkanRenderPassMixin {
 		StorageImages.Bound bound = pushed.image();
 		String name = pushed.name();
 		if ((bound != null && bound.storage())
-				|| (name != null && TargetName.imageIndex(name).isPresent())) {
+				|| (name != null && TargetName.storageImage(name))) {
 			sampler = 0L;
 		} else if (ShadowCompare.noted() && name != null && vitrail$compared().contains(name)) {
 			// Behind the one flag, as on 26.2: until the first pack that compares is loaded, every
@@ -152,7 +152,7 @@ public abstract class VulkanRenderPassMixin {
 		String name = pushed.name();
 		if (type == VK12.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
 				&& ((image != null && image.storage())
-						|| (name != null && TargetName.imageIndex(name).isPresent()))) {
+						|| (name != null && TargetName.storageImage(name)))) {
 			type = VK12.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 		}
 

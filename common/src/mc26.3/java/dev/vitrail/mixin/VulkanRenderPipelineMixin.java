@@ -8,6 +8,12 @@ import com.mojang.renderpearl.backend.api.BackendRenderPipeline;
 import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
 import dev.vitrail.pack.model.TargetName;
 import dev.vitrail.pack.texture.CustomImages;
+import dev.vitrail.render.PrimitiveStages;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkPipelineTessellationStateCreateInfo;
+import org.lwjgl.vulkan.VkPipelineTessellationDomainOriginStateCreateInfo;
+import org.lwjgl.vulkan.VkPipelineInputAssemblyStateCreateInfo;
+import org.lwjgl.vulkan.VkGraphicsPipelineCreateInfo;
 import dev.vitrail.render.GeometryStage;
 import dev.vitrail.render.WideSamplerSets;
 import dev.vitrail.render.storage.StorageBuffers;
@@ -39,11 +45,29 @@ import java.util.List;
 @Mixin(VulkanRenderPipeline.class)
 public abstract class VulkanRenderPipelineMixin {
 
+	@WrapOperation(method = "compile", require = 1,
+			at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VkGraphicsPipelineCreateInfo$Buffer;"
+					+ "pInputAssemblyState(Lorg/lwjgl/vulkan/VkPipelineInputAssemblyStateCreateInfo;)"
+					+ "Lorg/lwjgl/vulkan/VkGraphicsPipelineCreateInfo$Buffer;"))
+	private static VkGraphicsPipelineCreateInfo.Buffer vitrail$patches(VkGraphicsPipelineCreateInfo.Buffer info,
+			VkPipelineInputAssemblyStateCreateInfo input, Operation<VkGraphicsPipelineCreateInfo.Buffer> original,
+			@Local(argsOnly = true) BackendRenderPipeline.CreateInfo pipeline, @Local MemoryStack stack) {
+		if (pipeline.shaders().stream().anyMatch(shader -> PrimitiveStages.named(shader.name()) == PrimitiveStages.CONTROL)) {
+			input.topology(VK12.VK_PRIMITIVE_TOPOLOGY_PATCH_LIST);
+			var origin = VkPipelineTessellationDomainOriginStateCreateInfo.calloc(stack)
+					.sType$Default().domainOrigin(VK12.VK_TESSELLATION_DOMAIN_ORIGIN_LOWER_LEFT);
+			info.pTessellationState(VkPipelineTessellationStateCreateInfo.calloc(stack)
+					.sType$Default().pNext(origin.address()).patchControlPoints(3));
+		}
+		return original.call(info, input);
+	}
+
+
 	@ModifyArg(method = "compile", require = 1, index = 0,
 			at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VkPipelineShaderStageCreateInfo;"
 					+ "stage(I)Lorg/lwjgl/vulkan/VkPipelineShaderStageCreateInfo;"))
 	private static int vitrail$shaderStage(int stage, @Local BackendRenderPipeline.CreateInfo.Shader shader) {
-		return GeometryStage.isUnit(shader.name()) ? VK12.VK_SHADER_STAGE_GEOMETRY_BIT : stage;
+		return PrimitiveStages.named(shader.name()) == null ? stage : PrimitiveStages.named(shader.name()).mask;
 	}
 
 
@@ -73,7 +97,7 @@ public abstract class VulkanRenderPipelineMixin {
 		String name = CURRENT.get();
 		if (type == VK12.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && name != null
 				&& (StorageImages.storageBinding(name) || CustomImages.storage(name)
-						|| TargetName.imageIndex(name).isPresent())) {
+						|| TargetName.storageImage(name))) {
 			type = VK12.VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 		}
 
@@ -100,13 +124,14 @@ public abstract class VulkanRenderPipelineMixin {
 			@Local(argsOnly = true) BackendRenderPipeline.CreateInfo pipeline) {
 		CURRENT.remove();
 		for (var shader : pipeline.shaders()) {
-			if (GeometryStage.isUnit(shader.name())) {
+			PrimitiveStages extra = PrimitiveStages.named(shader.name());
+			if (extra != null) {
 				var bindings = info.pBindings();
 				var reflection = shader.module().getReflectionInfoIfAvailable();
 				if (reflection != null && bindings != null) {
 					for (var descriptor : reflection.descriptors()) {
 						var binding = bindings.get(descriptor.binding());
-						binding.stageFlags(binding.stageFlags() | VK12.VK_SHADER_STAGE_GEOMETRY_BIT);
+						binding.stageFlags(binding.stageFlags() | extra.mask);
 					}
 				}
 			}

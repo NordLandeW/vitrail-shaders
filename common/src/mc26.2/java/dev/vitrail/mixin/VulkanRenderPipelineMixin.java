@@ -7,6 +7,12 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vulkan.VulkanBindGroupLayout;
 import com.mojang.blaze3d.vulkan.VulkanDevice;
 import com.mojang.blaze3d.vulkan.VulkanRenderPipeline;
+import dev.vitrail.render.PrimitiveStages;
+import org.lwjgl.vulkan.VK12;
+import org.lwjgl.vulkan.VkPipelineTessellationStateCreateInfo;
+import org.lwjgl.vulkan.VkPipelineTessellationDomainOriginStateCreateInfo;
+import org.lwjgl.vulkan.VkPipelineInputAssemblyStateCreateInfo;
+import org.lwjgl.vulkan.VkGraphicsPipelineCreateInfo;
 import dev.vitrail.render.GeometryStage;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.Struct;
@@ -35,6 +41,24 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class VulkanRenderPipelineMixin {
 
 	@WrapOperation(method = "compile", require = 1,
+			at = @At(value = "INVOKE", target = "Lorg/lwjgl/vulkan/VkGraphicsPipelineCreateInfo$Buffer;"
+					+ "pInputAssemblyState(Lorg/lwjgl/vulkan/VkPipelineInputAssemblyStateCreateInfo;)"
+					+ "Lorg/lwjgl/vulkan/VkGraphicsPipelineCreateInfo$Buffer;"))
+	private static VkGraphicsPipelineCreateInfo.Buffer vitrail$patches(VkGraphicsPipelineCreateInfo.Buffer info,
+			VkPipelineInputAssemblyStateCreateInfo input, Operation<VkGraphicsPipelineCreateInfo.Buffer> original,
+			@Local(argsOnly = true) RenderPipeline pipeline, @Local MemoryStack stack) {
+		if (PrimitiveStages.sources(pipeline).containsKey(PrimitiveStages.CONTROL)) {
+			input.topology(VK12.VK_PRIMITIVE_TOPOLOGY_PATCH_LIST);
+			var origin = VkPipelineTessellationDomainOriginStateCreateInfo.calloc(stack)
+					.sType$Default().domainOrigin(VK12.VK_TESSELLATION_DOMAIN_ORIGIN_LOWER_LEFT);
+			info.pTessellationState(VkPipelineTessellationStateCreateInfo.calloc(stack)
+					.sType$Default().pNext(origin.address()).patchControlPoints(3));
+		}
+		return original.call(info, input);
+	}
+
+
+	@WrapOperation(method = "compile", require = 1,
 			at = @At(value = "INVOKE",
 					target = "Lorg/lwjgl/vulkan/VkPipelineShaderStageCreateInfo;calloc("
 							+ "ILorg/lwjgl/system/MemoryStack;)"
@@ -42,7 +66,7 @@ public abstract class VulkanRenderPipelineMixin {
 	private static VkPipelineShaderStageCreateInfo.Buffer vitrail$roomForGeometry(int stages,
 			MemoryStack stack, Operation<VkPipelineShaderStageCreateInfo.Buffer> original,
 			@Local(argsOnly = true) RenderPipeline pipeline) {
-		return original.call(GeometryStage.pending(pipeline) == 0L ? stages : stages + 1, stack);
+		return original.call(stages + GeometryStage.pending(pipeline).size(), stack);
 	}
 
 	@SuppressWarnings("rawtypes")
@@ -54,12 +78,11 @@ public abstract class VulkanRenderPipelineMixin {
 			Struct fragment, Operation<StructBuffer> original,
 			@Local(argsOnly = true) RenderPipeline pipeline, @Local MemoryStack stack) {
 		StructBuffer put = original.call(stages, fragment);
-		long geometry = GeometryStage.pending(pipeline);
-		if (geometry != 0L) {
+		for (var entry : GeometryStage.pending(pipeline).entrySet()) {
 			stages.put(VkPipelineShaderStageCreateInfo.calloc(stack)
 					.sType$Default()
-					.stage(GeometryStage.STAGE_BIT)
-					.module(geometry)
+					.stage(entry.getKey().mask)
+					.module(entry.getValue())
 					.pName(stack.UTF8("main")));
 		}
 

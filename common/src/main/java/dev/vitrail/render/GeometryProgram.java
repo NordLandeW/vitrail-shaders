@@ -1809,7 +1809,7 @@ final class GeometryProgram {
 			// of an attachment the pipeline names is setPipeline refusing in the middle of the
 			// world, where a null descriptor out of this method is the shadow stage not opening at
 			// all.
-			GpuTextureView colour = this.shadow.colour(index);
+			GpuTextureView colour = this.shadow.attachment(index, false);
 			if (colour == null) {
 				return null;
 			}
@@ -2094,7 +2094,8 @@ final class GeometryProgram {
 
 	/** The writable view of a colour target stored into as {@code colorimgN}, or null for none. */
 	private GpuTextureView colourImage(SamplerPlan.Binding binding) {
-		TargetSurface surface = this.targets.surface(binding.index(), binding.side());
+		TargetSurface surface = TargetName.shadowImageIndex(binding.sampler()).isPresent()
+				? this.shadow.sampled(binding.index()) : this.targets.surface(binding.index(), binding.side());
 
 		return surface == null || !surface.storage() ? null : surface.storageView();
 	}
@@ -2478,6 +2479,9 @@ final class GeometryProgram {
 	 * while nothing has filled one.
 	 */
 	private boolean mipmapped(String sampler, SamplerPlan.Kind kind) {
+		if (kind == SamplerPlan.Kind.SHADOW_COLOUR) {
+			return this.shadow.colourMipmapped(this.loaded.samplers().binding(sampler).index());
+		}
 		return kind == SamplerPlan.Kind.SHADOW_DEPTH && this.targets.shadow()
 				.depthMipmapped(this.loaded.samplers().withoutTranslucents(sampler));
 	}

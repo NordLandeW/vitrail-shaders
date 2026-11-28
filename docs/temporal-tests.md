@@ -94,7 +94,7 @@ named AuditPlayer. The integrated server executes the commands. Set the game
 to quick-play the copied single-player save, then use the private-desktop
 launcher above. Each capture requires a new output directory.
 
-Use `-Dfixture.scene=static`, `cross`, `block`, `control`, `turn`, `waterline`,
+Use `-Dfixture.scene=static`, `cross`, `block`, `control`, `turn`, `waterline`, `sign`,
 `resize` or `reload`. The animation repeats every 96 captured renders. `fixture.count`
 defaults to 240, and `fixture.ground` defaults to the pool platform at y=100.
 For the underwater path, add `gamemode spectator AuditPlayer` after building
@@ -104,6 +104,36 @@ The effect of a server command can appear a later frame when the client updates.
 The `reload` scene requests a client resource reload one third of the way
 through capture, waits for completion, and writes the render ID to
 `capture/reloaded.txt`. Analyze the pre- and post-reload segments separately.
+
+### Shadow composites, tessellation, materials and signs
+
+Build the diagnostic packs with Python and Pillow.
+
+```console
+python tools/build_feature_fixtures.py build/feature-fixtures
+```
+
+Set the game window to 640 by 360 and pass `-Dfixture.ground=280` and
+`-Dfixture.count=96`. Copy [pool.commands](../tools/temporal-fixture/features/pool.commands)
+to the disposable instance as `capture/commands.txt`. Use the same saved world
+and options for both renderers.
+
+| Run | Shader pack | Scene and setup |
+| --- | --- | --- |
+| Shadow composites | `shadow.zip` | Use the static camera. |
+| Tessellation | `tess.zip` and `tess-no-geometry.zip` | Use the static camera. Run both packs to exercise each evaluation output path. |
+| Animated PBR | `pbr.zip` | Append [pbr.commands](../tools/temporal-fixture/features/pbr.commands) to the setup file and enable the generated `materials.zip` resource pack. Start with the wall saved in the world. Set Sodium's `animate_only_visible_textures` to false on both renderers. Use the static camera. For a separate reload run use `-Dfixture.scene=reload -Dfixture.count=144`. |
+| Signs | iterationRP Alpha 0.8.22 and Complementary Unbound r5.9.3 | Append [sign.commands](../tools/temporal-fixture/features/sign.commands) and use `-Dfixture.scene=sign`. The camera circles the signs and pauses facing each side. |
+
+After capturing on both renderers, run the checker with Python, NumPy and Pillow.
+Its first argument selects `shadow`, `tess`, `pbr`, `pbr-reload` or `sign`. Use
+`tess` for both tessellation packs and `sign` for both real shader packs. The
+reload checker verifies a complete material cycle on each side of the reload
+and reports how many renders elapsed before the wall reappeared.
+
+```console
+python tools/compare_feature_frames.py sign iris/capture vitrail/capture
+```
 
 Capture starts after 120 renders and seven seconds of warmup. The nine
 `poses.csv` fields are render ID, eye X/Y/Z, monotonic nanoseconds, yaw, pitch,

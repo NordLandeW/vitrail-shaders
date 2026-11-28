@@ -1920,8 +1920,9 @@ public final class GlslTranslator {
 				end = this.tokens.significantAfter(after);
 				// A geometry stage reads its inputs one corner at a time, as an array of the
 				// block, and it is the one arrayed block read here: the fold reads that stage.
-				if (end >= 0 && this.tokens.get(end).operator("[") && token.identifier("in")
-						&& this.stage == ProgramStage.GEOMETRY) {
+				if (end >= 0 && this.tokens.get(end).operator("[")
+						&& (this.stage == ProgramStage.TESSELLATION_CONTROL || (token.identifier("in")
+						&& (this.stage == ProgramStage.GEOMETRY || this.stage == ProgramStage.TESSELLATION_EVALUATION)))) {
 					int closing = this.tokens.matchingBracket(end);
 					if (closing < 0) {
 						index = close;
@@ -4339,6 +4340,19 @@ public final class GlslTranslator {
 				this.mainWrapped = true;
 			}
 
+			return;
+		}
+
+		if (this.stage == ProgramStage.TESSELLATION_CONTROL || this.stage == ProgramStage.TESSELLATION_EVALUATION) {
+			int name = mainName();
+			if (name >= 0) {
+				this.tokens.replace(name, PACK_MAIN);
+				if (this.stage == ProgramStage.TESSELLATION_EVALUATION && namesClipPosition()) {
+					takeDepthConv();
+					this.depthEpilogue = true;
+				}
+				this.mainWrapped = true;
+			}
 			return;
 		}
 

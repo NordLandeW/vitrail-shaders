@@ -67,11 +67,23 @@ public final class TargetName {
 	 * spelling of a target's number cannot be read where the other is refused.
 	 */
 	public static OptionalInt imageIndex(String name) {
-		if (!name.startsWith(IMAGE_PREFIX)) {
+		return imageIndex(name, IMAGE_PREFIX);
+	}
+
+	public static OptionalInt shadowImageIndex(String name) {
+		return imageIndex(name, "shadowcolorimg");
+	}
+
+	public static boolean storageImage(String name) {
+		return imageIndex(name).isPresent() || shadowImageIndex(name).isPresent();
+	}
+
+	private static OptionalInt imageIndex(String name, String prefix) {
+		if (!name.startsWith(prefix)) {
 			return OptionalInt.empty();
 		}
 
-		String digits = name.substring(IMAGE_PREFIX.length());
+		String digits = name.substring(prefix.length());
 		if (digits.isEmpty() || digits.length() > 2 || !digits.chars().allMatch(Character::isDigit)) {
 			return OptionalInt.empty();
 		}

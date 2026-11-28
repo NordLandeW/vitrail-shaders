@@ -1,0 +1,15 @@
+#version 430 compatibility
+layout(vertices=3) out;
+uniform int frameCounter;
+in float cornerTag[];
+out float meshTag[];
+patch out float patchTag;
+void main() {
+    meshTag[gl_InvocationID] = cornerTag[gl_InvocationID];
+    gl_out[gl_InvocationID].gl_Position = gl_in[gl_InvocationID].gl_Position;
+    if (gl_InvocationID == 0) {
+        patchTag = 0.875;
+        float level = float(2 + (frameCounter & 1));
+        gl_TessLevelOuter[0] = gl_TessLevelOuter[1] = gl_TessLevelOuter[2] = gl_TessLevelInner[0] = level;
+    }
+}

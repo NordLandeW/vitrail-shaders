@@ -87,23 +87,6 @@ public final class TargetPlan {
 					+ "(?:(?:lowp|mediump|highp)\\s+)?([iu]?sampler\\w*)\\s+([^;]*);.*$");
 
 	/**
-	 * A layout or a memory qualifier, which an image declaration takes any number of.
-	 * <p>
-	 * {@code readonly} is deliberately not among them, and its absence is what keeps a name this
-	 * reads out of the targets a place is said to WRITE: an image the shader may only load from is
-	 * read, not stored into. A target that only such a declaration names is then allocated by
-	 * nothing, which is what happens today and what no pack of the corpus asks for: the four
-	 * readonly images the packs carry are Bliss's voxel volumes and none of them is a
-	 * {@code colorimgN}. The day one is, it wants the road a sampler takes and not this one.
-	 * <p>
-	 * A layout takes no space after it, the way the sampler pattern beside this allows: nothing of
-	 * the corpus writes {@code layout(rgba8)uniform}, and refusing it would be a rule about
-	 * whitespace rather than about GLSL.
-	 */
-	private static final String IMAGE_QUALIFIER =
-			"(?:layout\\s*\\([^)]*\\)\\s*|(?:coherent|volatile|restrict|writeonly)\\s+)";
-
-	/**
 	 * The same declaration for an IMAGE, which is how a program STORES into a colour target rather
 	 * than drawing into it. No draw buffer declares that and no directive of the pack names it, so
 	 * the declaration is the whole of what there is to read. It is the only thing a compute can
@@ -118,9 +101,9 @@ public final class TargetPlan {
 	 * about: of the ninety five image declarations the corpus carries this takes eighty nine, and
 	 * every one it leaves is meant to be left, two commented out and four of them read only.
 	 */
-	private static final Pattern IMAGE = Pattern.compile(
-			"^\\s*(?:" + IMAGE_QUALIFIER + ")*uniform\\s+(?:" + IMAGE_QUALIFIER
-					+ "|(?:lowp|mediump|highp)\\s+)*([iu]?image\\w*)\\s+([^;]*);.*$");
+	private static final Pattern IMAGE = imageDeclaration("writeonly");
+	/** Read-only image variables still need a Vulkan storage descriptor. */
+	private static final Pattern ALL_IMAGES = imageDeclaration("writeonly|readonly");
 	private static final Pattern NAME_ALIAS = Pattern.compile(
 			"^\\s*#\\s*define\\s+([A-Za-z_]\\w*)\\s+([A-Za-z_]\\w*)(?:\\s*(?://.*)?)?$");
 	private static final Pattern NAME_UNDEF = Pattern.compile("^\\s*#\\s*undef\\s+([A-Za-z_]\\w*)\\s*$");
@@ -145,12 +128,14 @@ public final class TargetPlan {
 	private final String place;
 	private final TargetDirectives directives;
 	private final TargetSchedule schedule;
+	private final TargetSchedule shadowSchedule;
 	private final Set<Integer> written;
 	private final Set<Integer> stored;
 	private final Set<Integer> sampled;
 	private final Set<Integer> allocated;
 	private final int shadowCeiling;
 	private final Set<Integer> shadowAllocated;
+	private final Set<Integer> shadowStored;
 	private final List<Integer> ordered;
 	private final Set<Integer> persistent;
 	private final List<String> running;
@@ -188,6 +173,7 @@ public final class TargetPlan {
 		this.place = draft.place;
 		this.directives = draft.directives;
 		this.schedule = draft.schedule;
+		this.shadowSchedule = draft.shadowSchedule;
 		this.running = List.copyOf(draft.running);
 		this.disabled = Collections.unmodifiableMap(new LinkedHashMap<>(draft.disabled));
 		this.writes = Collections.unmodifiableMap(new LinkedHashMap<>(draft.effective));
@@ -208,6 +194,7 @@ public final class TargetPlan {
 		this.allocated = Collections.unmodifiableSet(allocated);
 		this.ordered = List.copyOf(allocated);
 		this.shadowCeiling = draft.shadowCeiling;
+		this.shadowStored = Set.copyOf(draft.shadowStored);
 		this.shadowAllocated = Collections.unmodifiableSet(new TreeSet<>(draft.shadowNamed));
 
 		TreeSet<Integer> persistent = new TreeSet<>();
@@ -448,12 +435,7 @@ public final class TargetPlan {
 		Set<String> kept = Set.copyOf(draft.computes);
 		IncludeExpander expander = new IncludeExpander(source, settings);
 		for (ProgramSet.ProgramKey key : programs.computesOf(draft.place)) {
-			// Shadow composites are held out for the reason the fragment walk holds them out, and
-			// the reference holds them out too: their image set is the shadow colours and the
-			// pack's own images, with no colorimg among them
-			// ({@code shadows/ShadowCompositeRenderer.java:306}).
-			if (ProgramNames.shadowComposite(key.name().family())
-					|| !kept.contains(stemOf(key.file(), draft.place))) {
+			if (!kept.contains(stemOf(key.file(), draft.place))) {
 				continue;
 			}
 
@@ -467,7 +449,19 @@ public final class TargetPlan {
 				// buffers, and a compute stores into the very half it samples rather than turning
 				// the target over, which TargetSchedule.passing carries: a name read here reaching
 				// the schedule would flip a target nothing flips.
-				draft.written.addAll(colourImages(expander.expand(file.get())));
+				ExpandedUnit unit = expander.expand(file.get());
+				shadowImages(unit, draft);
+				draft.written.addAll(colourImages(unit));
+				if (ProgramNames.shadowComposite(key.name().family())) {
+					for (Declaration sampler : samplers(unit)) {
+						if (SamplerPlan.isShadowColour(sampler.name())) {
+							int index = SamplerPlan.shadowColour(sampler.name());
+							if (index < draft.shadowCeiling) {
+								draft.shadowNamed.add(index);
+							}
+						}
+					}
+				}
 			} catch (IOException | RuntimeException e) {
 				draft.unreadable.add(key.file());
 			}
@@ -556,6 +550,7 @@ public final class TargetPlan {
 		Map<String, Boolean> toggles = properties.programToggles(defines, options);
 		Map<String, String> conditions = properties.programConditions(defines);
 		List<TargetSchedule.Step> steps = new ArrayList<>();
+		List<TargetSchedule.Step> shadowSteps = new ArrayList<>();
 		int rank = 0;
 
 		for (ProgramSet.ProgramKey key : ProgramSet.sorted(entries, ProgramNames::frameRank)) {
@@ -568,13 +563,16 @@ public final class TargetPlan {
 				draft.geometryAt = draft.running.size();
 			}
 
-			// A shadow composite runs over the shadow targets, with a flip counter of its own, so
-			// its draw buffers name shadowcolor and never colortex. Left in the walk it would
-			// allocate colour targets on their indices, draw a full screen pass over them and move
-			// the half every later pass reads. It belongs to a stage of its own, after the shadow
-			// map is drawn and over its colour buffers, and this engine has no such stage.
+			// Shadow programs have their own attachments and read/write halves.
 			if (ProgramNames.shadowComposite(family)) {
-				draft.shadowComposites.add(name);
+				String path = pathOf(name, draft.place);
+				if (Boolean.FALSE.equals(toggles.get(path)) || filter.refuses(name)) {
+					draft.disabled.put(name, conditions.getOrDefault(path, UNBINDABLE));
+				} else {
+					List<Integer> writes = DrawBuffers.shadowColours(
+							draft.writes.getOrDefault(name, List.of()), draft.shadowCeiling);
+					shadowSteps.add(new TargetSchedule.Step(name, writes, true));
+				}
 				continue;
 			}
 
@@ -628,7 +626,17 @@ public final class TargetPlan {
 		}
 
 		draft.passing = passingOf(programs, toggles, draft);
-		draft.schedule = TargetSchedule.of(steps, properties.flips(defines), draft.passing);
+		var flips = properties.flips(defines);
+		Set<String> drawn = shadowSteps.stream().map(TargetSchedule.Step::program).collect(Collectors.toSet());
+		List<String> standaloneShadow = draft.computes.stream()
+				.map(ProgramNames::parse).flatMap(Optional::stream)
+				.filter(program -> ProgramNames.shadowComposite(program.family()))
+				.map(ProgramNames.ProgramName::baseName).filter(name -> !drawn.contains(name))
+				.distinct().sorted(ProgramNames.frameOrder()).toList();
+		draft.shadowSchedule = TargetSchedule.shadow(shadowSteps, flips, standaloneShadow);
+		draft.shadowNamed.addAll(draft.shadowSchedule.doubled().stream()
+				.filter(index -> index < draft.shadowCeiling).toList());
+		draft.schedule = TargetSchedule.of(steps, flips, draft.passing);
 	}
 
 	/**
@@ -824,16 +832,7 @@ public final class TargetPlan {
 			// their account in all three of their places, six notes, when no camera geometry of
 			// either pack writes index one at all.
 			String family = key.name().family();
-			if (ProgramNames.shadowComposite(family)) {
-				continue;
-			}
-
-			// A SAMPLER is not ambiguous the way a draw buffer is: colortexN means colortexN whichever
-			// end of the world the program is drawn from, so the scan below runs for the shadow
-			// geometry too. Skipping it with the writes, which is what the first shape of this guard
-			// did, leaves a colour target sampled only from the light unallocated and bound to the
-			// white stand-in.
-			boolean fromTheLight = ProgramNames.shadowGeometry(family);
+			boolean fromTheLight = ProgramNames.shadowGeometry(family) || ProgramNames.shadowComposite(family);
 			List<Integer> writes = DrawBuffers.parse(unit);
 
 			// Remembered even for the shadow, and not folded into what is allocated. The raw
@@ -842,7 +841,9 @@ public final class TargetPlan {
 			// about a program declaring three.
 			draft.writes.put(key.name().baseName(), writes);
 			if (fromTheLight) {
-				draft.fromTheLight.add(key.name().baseName());
+				if (ProgramNames.shadowGeometry(family)) {
+					draft.fromTheLight.add(key.name().baseName());
+				}
 				// Through the same rule the light's own pass will be attached by, so that what is
 				// allocated cannot come out short of what a shadow program draws into: a declaration
 				// naming a buffer past the ceiling is the pair, and so is no declaration at all.
@@ -863,6 +864,7 @@ public final class TargetPlan {
 			// descriptor. The declaration is still what allocates it: the reference opens the
 			// target on the declaration alone, before either kind of program runs. It is also
 			// what creates it writable, the storage usage being baked into the image.
+			shadowImages(unit, draft);
 			Set<Integer> stores = colourImages(unit);
 			draft.written.addAll(stores);
 			draft.stored.addAll(stores);
@@ -948,6 +950,26 @@ public final class TargetPlan {
 	 * was neither drawn into by a fragment nor sampled by one, so nothing allocated it and the
 	 * compute holding the picture was dropped on every frame.
 	 */
+	private static Pattern imageDeclaration(String access) {
+		String qualifier = "(?:layout\\s*\\([^)]*\\)\\s*|(?:coherent|volatile|restrict|" + access + ")\\s+)";
+		return Pattern.compile("^\\s*(?:" + qualifier + ")*uniform\\s+(?:" + qualifier
+				+ "|(?:lowp|mediump|highp)\\s+)*([iu]?image\\w*)\\s+([^;]*);.*$");
+	}
+
+	private static void shadowImages(ExpandedUnit unit, Draft draft) {
+		if (unit.lines().stream().noneMatch(line -> line.contains("shadowcolorimg"))) {
+			return;
+		}
+		for (Declaration image : declared(unit, ALL_IMAGES)) {
+			TargetName.shadowImageIndex(image.name()).ifPresent(index -> {
+				if (index < draft.shadowCeiling) {
+					draft.shadowStored.add(index);
+					draft.shadowNamed.add(index);
+				}
+			});
+		}
+	}
+
 	private static Set<Integer> colourImages(ExpandedUnit unit) {
 		Set<Integer> indices = new TreeSet<>();
 		for (Declaration declaration : declared(unit, IMAGE)) {
@@ -1081,6 +1103,11 @@ public final class TargetPlan {
 		return this.shadowAllocated;
 	}
 
+	public Set<Integer> shadowStored() {
+		return this.shadowStored;
+	}
+
+
 	/** Sorted, holes and all: a pack declaring 0 to 9 and 16 has eleven entries. */
 	public List<Integer> ordered() {
 		return this.ordered;
@@ -1112,6 +1139,15 @@ public final class TargetPlan {
 	 * order, the final last. This is the same set, in the same order, that {@link #schedule}
 	 * describes, and there is no other.
 	 */
+	public TargetSchedule shadowSchedule() {
+		return this.shadowSchedule;
+	}
+
+	public List<String> fullscreenPrograms() {
+		return java.util.stream.Stream.concat(this.running.stream(),
+				this.shadowSchedule.steps().stream().map(TargetSchedule.Bound::program)).toList();
+	}
+
 	public List<String> running() {
 		return this.running;
 	}
@@ -1374,12 +1410,6 @@ public final class TargetPlan {
 							.collect(Collectors.joining(", ")));
 		}
 
-		if (!draft.shadowComposites.isEmpty()) {
-			notes.add("shadow composites skipped, they draw full screen over the shadow colour "
-					+ "buffers on a flip counter of their own and this engine runs no stage there, "
-					+ "so their draw buffers name no colour target of this place: "
-					+ draft.shadowComposites);
-		}
 
 		// In frame order rather than sorted, so that the line reads the way the chain runs, and
 		// each one carries what switched it off: the pack's own expression, or the filter.
@@ -1621,13 +1651,13 @@ public final class TargetPlan {
 
 		/** Compute files past a gap in their letters, which the reference never opens. */
 		private final List<String> unreachableComputes = new ArrayList<>();
-		private final Set<String> shadowComposites = new TreeSet<>();
 		private final Set<Integer> written = new TreeSet<>();
 		private final Set<Integer> stored = new TreeSet<>();
 		private final Set<Integer> sampled = new TreeSet<>();
 
 		/** Shadow colour buffers a program of the place draws into or reads. */
 		private final Set<Integer> shadowNamed = new TreeSet<>();
+		private final Set<Integer> shadowStored = new TreeSet<>();
 
 		/** How many of them the pack's own declaration lets it reach. */
 		private int shadowCeiling = PackDirectives.SHADOW_COLOURS;
@@ -1642,6 +1672,7 @@ public final class TargetPlan {
 		private List<ShaderProperties.BlendDirective> blend = List.of();
 		private TargetDirectives directives;
 		private TargetSchedule schedule;
+		private TargetSchedule shadowSchedule;
 		private List<String> computes = List.of();
 		private List<String> passing = List.of();
 		private int programsRead;

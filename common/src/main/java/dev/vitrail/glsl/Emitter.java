@@ -533,14 +533,23 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 			lines.add(interpolation + "in " + type + " ofVertex_" + name + "[];");
 			lines.add(interpolation + "out " + type + " " + name + ";");
 			lines.add("#endif");
+		} else if (this.stage == ProgramStage.TESSELLATION_CONTROL) {
+			lines.add(interpolation + "in " + type + " ofVertex_" + name + "[];");
+			lines.add(interpolation + "out " + type + " ofControl_" + name + "[];");
+			lines.add("#define " + name + " ofControl_" + name + "[gl_InvocationID]");
 		} else {
-			if (this.stage == ProgramStage.VERTEX) {
+			if (this.stage == ProgramStage.TESSELLATION_EVALUATION) {
+				lines.add(interpolation + "in " + type + " ofControl_" + name + "[];");
 				lines.add("#ifdef VITRAIL_NATIVE_GEOMETRY");
+			} else if (this.stage == ProgramStage.VERTEX) {
+				lines.add("#if defined(VITRAIL_NATIVE_GEOMETRY) || defined(VITRAIL_NATIVE_TESSELLATION)");
+			}
+			boolean output = this.stage == ProgramStage.VERTEX || this.stage == ProgramStage.TESSELLATION_EVALUATION;
+			if (output) {
 				lines.add("#define " + name + " ofVertex_" + name);
 				lines.add("#endif");
 			}
-			String direction = this.stage == ProgramStage.VERTEX ? "out" : "in";
-			lines.add(interpolation + direction + " " + type + " " + name + ";");
+			lines.add(interpolation + (output ? "out " : "in ") + type + " " + name + ";");
 		}
 	}
 
@@ -587,6 +596,7 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 		return "void main() { "
 				+ (this.terrainPrologue ? SodiumVertex.PROLOGUE + "(); " : "")
 				+ (this.distantPrologue ? DistantVertex.PROLOGUE + "(); " : "")
+				+ tessellationInputs(varyings)
 				+ overlayPrologue()
 				+ identifierPrologue(varyings)
 				+ (wrapsFragment() ? GlslTranslator.ORDER_OUTPUTS + "(); " : "")
@@ -599,7 +609,9 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 				+ this.splits.matrixEpilogue()
 				+ this.splits.structEpilogue()
 				+ this.splits.arrayEpilogue()
-				+ (this.depthEpilogue ? "\n#ifndef VITRAIL_NATIVE_GEOMETRY\n" + CLIP_DEPTH + "\n#endif\n" : "")
+				+ (this.depthEpilogue ? "\n#if !defined(VITRAIL_NATIVE_GEOMETRY)"
+						+ (this.stage == ProgramStage.VERTEX ? " && !defined(VITRAIL_NATIVE_TESSELLATION)" : "")
+						+ "\n" + CLIP_DEPTH + "\n#endif\n" : "")
 				+ (this.alphaEpilogue
 						? " " + this.alphaTest.discard(outputName(0, shadowed) + ".a")
 						: "")
@@ -704,6 +716,27 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 	 * Iris's number as well, its own element being unsigned and its input an {@code ivec3} the
 	 * driver zero extends into, and it is the number the packs are written against.
 	 */
+	private String tessellationInputs(Set<String> varyings) {
+		if (this.stage != ProgramStage.TESSELLATION_CONTROL && this.stage != ProgramStage.TESSELLATION_EVALUATION) {
+			return "";
+		}
+		StringBuilder body = new StringBuilder();
+		for (String name : varyings) {
+			if (this.stage == ProgramStage.TESSELLATION_CONTROL) {
+				body.append(name).append(" = ofVertex_").append(name)
+						.append("[min(gl_InvocationID, gl_PatchVerticesIn - 1)]; ");
+			} else if (GlslTranslator.ENTITY_IDS.contains(name)) {
+				body.append(name).append(" = ofControl_").append(name).append("[0]; ");
+			} else {
+				String input = "ofControl_" + name;
+				body.append(name).append(" = ").append(input).append("[0] * gl_TessCoord.x + ")
+						.append(input).append("[min(1, gl_PatchVerticesIn - 1)] * gl_TessCoord.y + ")
+						.append(input).append("[min(2, gl_PatchVerticesIn - 1)] * gl_TessCoord.z; ");
+			}
+		}
+		return body.toString();
+	}
+
 	private String identifierPrologue(Set<String> varyings) {
 		if (!this.entityWrapped) {
 			return "";

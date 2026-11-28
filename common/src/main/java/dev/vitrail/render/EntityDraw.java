@@ -532,7 +532,7 @@ public final class EntityDraw extends FamilyDraw {
 				return false;
 			}
 
-			if (hand() || glint() || crumbling()) {
+			if (hand() || glint() || crumbling() || text()) {
 				return this.afterDeferred;
 			}
 
@@ -1042,6 +1042,8 @@ public final class EntityDraw extends FamilyDraw {
 	 * first compiled to.
 	 */
 	private static final Map<RenderPipeline, Element> BLOCK_ELEMENTS = new LinkedHashMap<>();
+	private static final Map<RenderPipeline, Element> LATE_TEXT = new LinkedHashMap<>();
+	private static final Map<RenderPipeline, Element> LATE_BLOCK_TEXT = new LinkedHashMap<>();
 
 	static {
 		// Derived from the table above, which Java has already run: static initialisers go in source
@@ -1054,6 +1056,17 @@ public final class EntityDraw extends FamilyDraw {
 		ELEMENTS.values().stream()
 				.map(EntityDraw::blockTwin)
 				.forEach(element -> BLOCK_ELEMENTS.put(element.pipeline(), element));
+		for (Element glyph : ELEMENTS.values()) {
+			if (glyph.text()) {
+				LATE_TEXT.put(glyph.pipeline(), lateText(glyph));
+				LATE_BLOCK_TEXT.put(glyph.pipeline(), lateText(BLOCK_ELEMENTS.get(glyph.pipeline())));
+			}
+		}
+	}
+
+	private static Element lateText(Element element) {
+		return new Element(element.pipeline(), element.element() + "_late", element.program(),
+				element.alphaTest(), element.stage(), true);
 	}
 
 	/**
@@ -1600,6 +1613,10 @@ public final class EntityDraw extends FamilyDraw {
 		// One table or the other and no falling between them: the block table is built from every row
 		// of the mob one, so a pipeline either has both halves or neither. The two hand tables are
 		// built the same way, from the same rows.
+		if (translucentFeatures && TEXT_FORMATS.containsKey(pipeline)) {
+			return (BlockEntityGeometry.drawing() ? LATE_BLOCK_TEXT : LATE_TEXT).get(pipeline);
+		}
+
 		return BlockEntityGeometry.drawing()
 				? BLOCK_ELEMENTS.get(pipeline)
 				: ELEMENTS.get(pipeline);
@@ -1925,6 +1942,7 @@ public final class EntityDraw extends FamilyDraw {
 		// ten draws in a hand pass.
 		boolean inMoment = (element != null && element.hand()) ? HandDraw.wanted()
 				: wanted && element != null && inWindow(element);
+
 		// And the mesh has to be carrying, whatever the moment says. Every row but the glint's, the
 		// crumbling's, the lines' and the text's is read against one of EntityMesh's two formats, so
 		// a draw served before the mesh settled would bind a wider layout over the game's vertex.
@@ -2400,7 +2418,9 @@ public final class EntityDraw extends FamilyDraw {
 							served.stream().map(element -> BLOCK_ELEMENTS.get(element.pipeline())))
 					.toList();
 			groups.add(family.stream().filter(element -> !element.afterStage()).toList());
-			groups.add(family.stream().filter(Element::afterStage).toList());
+			groups.add(Stream.concat(family.stream().filter(Element::afterStage),
+					Stream.concat(LATE_TEXT.values().stream(), LATE_BLOCK_TEXT.values().stream())
+							.filter(EntityDraw::decodable)).toList());
 
 			// A group of its own and not part of the blending half above, for the reason the
 			// particles are two groups: what stands or falls together is what shares a picture. The

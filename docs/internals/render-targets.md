@@ -100,7 +100,7 @@ Two consequences that are easy to get wrong from first principles:
 
 - **Setup programs declare nothing.** The reference files them with the compute programs and never
   with the programs the fold walks, so whatever a setup program contains, it contributes no format.
-- **Shadow composites are folded even though they never enter the ping-pong.** They sit at the head
+- **Shadow composites have a separate flip schedule.** They sit at the head
   of the order, and they run against the shadow targets with a flip counter of their own, so their
   attachment directives name shadow colour targets and never scene colour targets. Their format
   declarations still count.

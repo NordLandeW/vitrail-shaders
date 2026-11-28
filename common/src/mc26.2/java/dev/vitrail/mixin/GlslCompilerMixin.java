@@ -65,17 +65,6 @@ import java.util.List;
 @Mixin(GlslCompiler.class)
 public abstract class GlslCompilerMixin {
 
-	/**
-	 * Stage token hashed into {@link ModuleCache}'s key for a geometry unit, which travels this
-	 * road under {@code ShaderType.VERTEX}. {@code shaderc_glsl_geometry_shader} is 3.
-	 */
-	@Unique
-	private static final String GEOMETRY_STAGE = "GEOMETRY/shaderc-kind3";
-
-	/** {@code shaderc_glsl_geometry_shader}. */
-	@Unique
-	private static final int GEOMETRY_KIND = Shaderc.shaderc_glsl_geometry_shader;
-
 	@Shadow
 	private static void addToBindGroup(List<VulkanBindGroupLayout.Entry> entries,
 			IntermediaryShaderModule shader, RenderPipeline pipeline) throws ShaderCompileException {
@@ -94,7 +83,7 @@ public abstract class GlslCompilerMixin {
 					target = "Lorg/lwjgl/util/shaderc/Shaderc;shaderc_compile_into_spv("
 							+ "JLjava/nio/ByteBuffer;ILjava/nio/ByteBuffer;Ljava/nio/ByteBuffer;J)J"))
 	private int vitrail$geometryKind(int kind) {
-		return GeometryStage.compiling() ? GEOMETRY_KIND : kind;
+		return GeometryStage.compiling() == null ? kind : GeometryStage.compiling().kind;
 	}
 
 	/**
@@ -115,10 +104,9 @@ public abstract class GlslCompilerMixin {
 			IntermediaryShaderModule fragment, RenderPipeline pipeline, Operation<Void> original)
 			throws ShaderCompileException {
 		original.call(entries, fragment, pipeline);
-		IntermediaryShaderModule geometry =
-				GeometryStage.begin((GlslCompiler) (Object) this, pipeline);
-		if (geometry != null) {
-			addToBindGroup(entries, geometry, pipeline);
+		GeometryStage.begin((GlslCompiler) (Object) this, pipeline);
+		for (var module : GeometryStage.building()) {
+			addToBindGroup(entries, module, pipeline);
 		}
 	}
 
@@ -136,15 +124,11 @@ public abstract class GlslCompilerMixin {
 	private void vitrail$rebindBetween(IntermediaryShaderModule fragment, List<String> written,
 			List<VulkanBindGroupLayout.Entry> entries, Operation<Void> original)
 			throws ShaderCompileException {
-		IntermediaryShaderModule geometry = GeometryStage.building();
-		if (geometry == null) {
-			original.call(fragment, written, entries);
-
-			return;
+		for (var module : GeometryStage.building()) {
+			module.rebind(written, entries);
+			written = GeometryStage.outputs(module);
 		}
-
-		geometry.rebind(written, entries);
-		original.call(fragment, GeometryStage.outputs(geometry), entries);
+		original.call(fragment, written, entries);
 	}
 
 	/**
@@ -244,7 +228,7 @@ public abstract class GlslCompilerMixin {
 			// different bytes, and a blob stored under the wrong one would be served to the wrong
 			// stage.
 			String key = ModuleCache.keyOf(source,
-					GeometryStage.compiling() ? GEOMETRY_STAGE : type.name());
+					GeometryStage.compiling() == null ? type.name() : GeometryStage.compiling().name());
 			IntermediaryShaderModule served = ModuleCache.lookup(key, filename);
 			if (served != null) {
 				return served;

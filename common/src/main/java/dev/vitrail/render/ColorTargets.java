@@ -9,6 +9,7 @@ import dev.vitrail.pack.model.TextureStage;
 import dev.vitrail.pack.target.PackDirectives;
 import dev.vitrail.pack.target.SamplerPlan;
 import dev.vitrail.pack.target.TargetDirectives;
+import dev.vitrail.pack.model.ProgramNames;
 import dev.vitrail.pack.target.TargetPlan;
 import dev.vitrail.pack.target.TargetSchedule;
 import dev.vitrail.pack.texture.CustomStorage;
@@ -394,7 +395,10 @@ final class ColorTargets {
 		// the image, a pack writing nought alone pays for nought alone. The ceiling those names were
 		// read against comes from the same place, being the pack's own declaration and not ours.
 		this.shadowMap = new ShadowTargets(shadowResolution, shadowColours, shadowDepths,
-				plan.shadowAllocated(), plan.shadowCeiling());
+				plan.shadowAllocated(), plan.shadowCeiling(), plan.shadowSchedule().doubled(), plan.shadowStored(),
+				plan.directives().mipmapRequests().entrySet().stream()
+						.filter(entry -> ProgramNames.shadowComposite(ProgramNames.familyOf(entry.getKey())))
+						.flatMap(entry -> entry.getValue().stream()).collect(Collectors.toSet()));
 		this.doubled = Set.copyOf(plan.schedule().doubled());
 
 		// The format and the starting colour are read once and kept. Neither moves while a pack

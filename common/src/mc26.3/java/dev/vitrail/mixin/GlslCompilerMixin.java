@@ -11,7 +11,7 @@ import com.mojang.renderpearl.frontend.shaders.GlslCompiler;
 import com.mojang.renderpearl.frontend.shaders.SPIRVModule;
 import dev.vitrail.cache.ModuleCache;
 import dev.vitrail.glsl.LoadClock;
-import dev.vitrail.render.GeometryStage;
+import dev.vitrail.render.PrimitiveStages;
 import dev.vitrail.render.PackNames;
 import dev.vitrail.render.RawLocals;
 import dev.vitrail.render.SamplerReach;
@@ -50,7 +50,7 @@ public abstract class GlslCompilerMixin {
 			at = @At(value = "INVOKE", target = "Lorg/lwjgl/util/shaderc/Shaderc;shaderc_compile_into_spv("
 					+ "JLjava/nio/ByteBuffer;ILjava/nio/ByteBuffer;Ljava/nio/ByteBuffer;J)J"))
 	private int vitrail$shaderKind(int kind, @Local(argsOnly = true, ordinal = 0) String name) {
-		return GeometryStage.isUnit(name) ? Shaderc.shaderc_glsl_geometry_shader : kind;
+		return PrimitiveStages.named(name) == null ? kind : PrimitiveStages.named(name).kind;
 	}
 
 
@@ -135,7 +135,7 @@ public abstract class GlslCompilerMixin {
 		RawLocals.begin();
 		try {
 			String filename = debugName(name);
-			String key = ModuleCache.keyOf(source, GeometryStage.isUnit(name) ? "GEOMETRY" : type.name(),
+			String key = ModuleCache.keyOf(source, PrimitiveStages.named(name) == null ? type.name() : PrimitiveStages.named(name).name(),
 					vitrail$defines(defines));
 			ByteBuffer served = ModuleCache.lookup(key);
 			if (served != null) {

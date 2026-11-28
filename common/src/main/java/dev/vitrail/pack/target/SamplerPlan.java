@@ -306,7 +306,7 @@ public final class SamplerPlan {
 			return Kind.COLORTEX;
 		}
 
-		if (TargetName.imageIndex(name).isPresent()) {
+		if (TargetName.storageImage(name)) {
 			return Kind.COLOUR_IMAGE;
 		}
 
@@ -514,6 +514,11 @@ public final class SamplerPlan {
 				}
 			}
 
+			var shadowImage = TargetName.shadowImageIndex(name);
+			if (kind == Kind.COLOUR_IMAGE && shadowImage.isPresent()) {
+				bindings.add(new Binding(name, kind, shadowImage.getAsInt(), TargetSchedule.Side.MAIN, false));
+				continue;
+			}
 			if (kind == Kind.SHADOW_COLOUR) {
 				bindings.add(new Binding(name, kind, shadowColour(name), TargetSchedule.Side.MAIN,
 						false));
