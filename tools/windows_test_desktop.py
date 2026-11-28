@@ -67,7 +67,7 @@ def main():
     try:
         return run_isolated(command, Path.cwd(), options.log, options.timeout)
     except subprocess.TimeoutExpired as error:
-        parser.exit(124, f"{error}\n")
+        parser.exit(124, f"The capture client exceeded its {error.timeout}-second timeout.\n")
     except (OSError, ValueError, ImportError) as error:
         parser.exit(1, f"{error}\n")
 

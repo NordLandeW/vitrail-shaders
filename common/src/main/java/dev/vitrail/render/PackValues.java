@@ -75,6 +75,7 @@ public final class PackValues {
 			true, true, ShaderProperties.CloudSetting.DEFAULT);
 	private ShaderProperties.Weather weather = new ShaderProperties.Weather(true, true);
 	private boolean rainDepth;
+	private ShaderProperties.CameraOverlays overlays = ShaderProperties.CameraOverlays.VANILLA;
 
 	/**
 	 * Which of the world's families this pack draws into its shadow map, everything but the player
@@ -147,6 +148,7 @@ public final class PackValues {
 		values.skyElements = properties.skyElements(settings.globalDefines(options));
 		values.weather = properties.weather(settings.globalDefines(options));
 		values.rainDepth = properties.rainDepth(settings.globalDefines(options));
+		values.overlays = properties.cameraOverlays(settings.globalDefines(options));
 		values.shadowCasters = properties.shadowCasters(settings.globalDefines(options));
 		values.dhShadow = properties.dhShadow(settings.globalDefines(options));
 		ShaderProperties.CloudSetting dhClouds = properties.dhClouds(settings.globalDefines(options));
@@ -591,6 +593,10 @@ public final class PackValues {
 	/** Whether this pack asked for the rain and the snow to write the world's depth. */
 	public boolean rainDepth() {
 		return this.rainDepth;
+	}
+
+	ShaderProperties.CameraOverlays overlays() {
+		return this.overlays;
 	}
 
 	/**

@@ -76,7 +76,7 @@ camera movement inside the fixture. Offline frame analysis needs only the PNGs.
 
 ### Building and driving the capture mod
 
-Build the Fabric fixture against the library classpath of the target client
+Build the fixture against the library classpath of the target client
 using Java 25. The input file is a JSON array of absolute JAR paths, including
 Minecraft, Mixin and LWJGL. Supply it separately for each game version.
 
@@ -84,20 +84,26 @@ Minecraft, Mixin and LWJGL. Supply it separately for each game version.
 python tools/build_temporal_fixture.py 26.3 classpath.json capture-fixture.jar --javac javac
 ```
 
-Install that JAR in a disposable instance. Under its game directory, create
+For a NeoForge run, pass `--neoforge-loader path/to/loader.jar` using that
+installation's FML loader and include the runtime's mergetool API JAR in the
+classpath for its distmarker types. This includes the JavaFML entry point and Mixin
+registration in the fixture. Install the resulting JAR in a disposable instance. Under its game directory, create
 `capture/commands.txt` containing the setup commands above without the leading
 slash. Run the teleport as `tp AuditPlayer ...` for an offline test player
 named AuditPlayer. The integrated server executes the commands. Set the game
 to quick-play the copied single-player save, then use the private-desktop
 launcher above. Each capture requires a new output directory.
 
-Use `-Dfixture.scene=static`, `cross`, `block`, `control`, `turn`, `waterline` or
-`resize`. The animation repeats every 96 captured renders. `fixture.count`
+Use `-Dfixture.scene=static`, `cross`, `block`, `control`, `turn`, `waterline`,
+`resize` or `reload`. The animation repeats every 96 captured renders. `fixture.count`
 defaults to 240, and `fixture.ground` defaults to the pool platform at y=100.
 For the underwater path, add `gamemode spectator AuditPlayer` after building
 the scene. Optional `capture/events.txt` lines take a one-based captured frame
 count, a space and a server command to send immediately after that frame.
 The effect of a server command can appear a later frame when the client updates.
+The `reload` scene requests a client resource reload one third of the way
+through capture, waits for completion, and writes the render ID to
+`capture/reloaded.txt`. Analyze the pre- and post-reload segments separately.
 
 Capture starts after 120 renders and seven seconds of warmup. The nine
 `poses.csv` fields are render ID, eye X/Y/Z, monotonic nanoseconds, yaw, pitch,
@@ -105,7 +111,11 @@ render width and render height. `fixture.downsample=4` scales the completed
 readback to one quarter of each dimension before writing the PNG. The recorded
 width and height still describe the actual render. Use `fixture.crop=x,y,w,h`
 with `fixture.downsample=1` for a native-resolution reflection region at a
-lower PNG encoding cost. `complete.txt` is written
+lower PNG encoding cost. `-Dfixture.hud=true` takes the image after the HUD.
+For the overlay test, place the player underwater in a roofed room, render a
+constant grey final colour and capture three presets with both overlays off,
+only `underwaterOverlay` on and only `vignette` on. Keep the game's vignette
+option enabled. Measure the same corner and centre in each capture. `complete.txt` is written
 after every requested PNG has reached disk. The fixture then closes the client.
 
 ## Scenes and failure criteria

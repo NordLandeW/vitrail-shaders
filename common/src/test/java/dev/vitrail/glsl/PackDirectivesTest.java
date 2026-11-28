@@ -116,6 +116,26 @@ class PackDirectivesTest {
 	}
 
 	@Test
+	void cameraOverlaysFollowLiveShaderProperties() throws IOException {
+		Path shaders = Files.createDirectory(this.pack.resolve("shaders"));
+		Files.writeString(shaders.resolve("shaders.properties"), """
+				#ifdef WET
+				underwaterOverlay = true
+				#else
+				vignette = true
+				#endif
+				""");
+		try (OpenedPack opened = OpenedPack.open(this.pack, Map.of(), "")) {
+			var dry = opened.properties().cameraOverlays(Map.of());
+			assertFalse(dry.underwater());
+			assertTrue(dry.vignette());
+			var wet = opened.properties().cameraOverlays(Map.of("WET", "1"));
+			assertTrue(wet.underwater());
+			assertFalse(wet.vignette());
+		}
+	}
+
+	@Test
 	void translatesProjectedVolumeSamples() throws IOException {
 		Path shaders = Files.createDirectory(this.pack.resolve("shaders"));
 		Files.writeString(shaders.resolve("final.vsh"),

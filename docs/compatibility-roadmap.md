@@ -18,10 +18,15 @@ the corrected shader translation.
 
 With the saved pack options and SPBR, both game versions submitted the terrain
 and shadow draws and captured 64 consecutive frames of the same recognizable
-scene on Fabric. A corrected 26.3 frame contains about 26,400 distinct RGB colours.
+scene on Fabric. NeoForge 26.2.0.82 and 26.3.0.16-beta also rendered both
+packs for 48 frames each in the same fixture. A corrected 26.3 frame contains about 26,400 distinct RGB colours.
 That count detects the original collapse. It does not assess material accuracy.
 The offline linker and SPIR-V validator covered 262 Overworld program cases
 across both game versions, both packs and their default and saved options.
+Both packs also completed 96-frame in-world resource reload runs on 26.3 Fabric
+at their defaults. A 360-frame saved-preset sequence switched from iterationRP
+to Complementary and back using the same settings operations as the pack menu.
+The returning iterationRP frame showed the original terrain and reflections.
 
 ## Complementary Unbound r5.9.3
 
@@ -47,7 +52,11 @@ A further 26.3 run used a copy of a 32-chunk modpack world at its saved riverban
 position and native 2562 by 1442 resolution. Among 119 adjacent pairs of reduced
 images, the far-bank reflection crop's 95th-percentile changes were 2.55 on the
 installed build, 3.26 on the updated build and 2.96 on Iris. Median frame intervals
-were 83, 104 and 108 ms respectively. This capture did not isolate a repeated flash.
+were 83, 104 and 108 ms respectively. The largest change in a subsequent native-pixel capture was a leaf passing
+between the camera and water. In an unobstructed 180 by 84 part of that
+reflection, the 95th percentiles were 2.15, 2.49 and 1.96 respectively.
+The updated run still had more variation than Iris. Neither shoreline
+sequence isolated a repeated flash.
 
 Full-resolution PNG recording lengthened frame intervals. Waterline images were
 reduced to one quarter of the dimensions after rendering to limit this overhead.
@@ -56,6 +65,13 @@ listed motion and immersion events. Reproduction in another world needs the came
 pose, pack options and an event frame for comparison. [Multi-frame fixtures](temporal-tests.md)
 
 ## Pack features
+
+* Both target packs set `underwaterOverlay=false` and `vignette=false`.
+  The active preset now controls the water overlay submission and the HUD's
+  vignette independently. In a submerged enclosed room with the same grey
+  shader output, the corner average in 24-frame captures was 166 with both
+  disabled, 158 with just the underwater overlay and 50.79 with just the
+  vignette. The three values matched on Vitrail and Iris.
 
 * `setup*.csh` runs on initialization and after render-target resize. A GPU
   counter advanced once at 640 by 360, once at 800 by 450 and once on return
@@ -78,4 +94,4 @@ pose, pack options and an event frame for comparison. [Multi-frame fixtures](tem
 | Tessellation control and evaluation | Link patch interfaces, set the patch topology, compare a displaced silhouette and gate the feature on device support. Neither target pack uses tessellation. |
 | Scaled geometry attachments, raw 1D and rectangle textures, animated PBR | Read back the dimensions, filtered samples and mip levels after resize. Match each animated PBR frame to its albedo. |
 | Distant Horizons shadows | Exercise an off-camera distant caster and a separate distant water draw under a pack with `dh_shadow`. |
-| Loader and lifecycle coverage | The Fabric and NeoForge Gradle builds cover both game versions. The recorded client runs use Fabric. Live NeoForge, other GPU vendors, dimension changes and in-world resource or pack reload need their own captures. |
+| Loader and lifecycle coverage | The Fabric and NeoForge Gradle builds cover both game versions. Both loaders ran both target packs in-world. Other GPU vendors and modded dimensions need separate captures. |

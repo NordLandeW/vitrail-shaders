@@ -47,6 +47,8 @@
 		"LevelRendererFrameMixin",
 		"LevelRendererMixin",
 		"access.LevelRendererOutlineAccessor",
+		"HudVignetteMixin",
+		"UnderwaterOverlayMixin",
 		"LevelRendererSkyMixin",
 		"ModelFeatureRendererMixin",
 		"ModelSubmitMixin",

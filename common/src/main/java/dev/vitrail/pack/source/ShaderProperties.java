@@ -124,6 +124,8 @@ public final class ShaderProperties {
 	// what the reference does too.
 	private static final Pattern SEPARATE_AO = Pattern.compile("^\\s*separateAo\\s*=\\s*(.*)$");
 	private static final Pattern VOXELIZE_LIGHT_BLOCKS = Pattern.compile("^\\s*voxelizeLightBlocks\\s*=\\s*(.*)$");
+	private static final Pattern UNDERWATER_OVERLAY = Pattern.compile("^\\s*underwaterOverlay\\s*=\\s*(.*)$");
+	private static final Pattern VIGNETTE = Pattern.compile("^\\s*vignette\\s*=\\s*(.*)$");
 	// Whether the pack declares that anisotropy breaks the way it reads the block atlas. Read on the
 	// live lines and on separateAo's rule in every respect, and answered the same way.
 	private static final Pattern BREAKS_ANISOTROPY =
@@ -420,7 +422,8 @@ public final class ShaderProperties {
 		// whether the word is one or not. Left among the keys nothing reads, it would tell its
 		// author that nothing looks at a line which had just overruled the one before it.
 		Matcher separateAo = SEPARATE_AO.matcher(line);
-		if (separateAo.matches() || VOXELIZE_LIGHT_BLOCKS.matcher(line).matches()) {
+		if (separateAo.matches() || VOXELIZE_LIGHT_BLOCKS.matcher(line).matches()
+				|| UNDERWATER_OVERLAY.matcher(line).matches() || VIGNETTE.matcher(line).matches()) {
 			return;
 		}
 
@@ -1445,6 +1448,15 @@ public final class ShaderProperties {
 	/** Emit an invisible point primitive for each light block when the active preset requests it. */
 	public boolean voxelizeLightBlocks(Map<String, String> defines) {
 		return enabled(VOXELIZE_LIGHT_BLOCKS, defines);
+	}
+
+	/** Iris leaves both vanilla effects off unless a live pack directive enables them. */
+	public CameraOverlays cameraOverlays(Map<String, String> defines) {
+		return new CameraOverlays(enabled(UNDERWATER_OVERLAY, defines), enabled(VIGNETTE, defines));
+	}
+
+	public record CameraOverlays(boolean underwater, boolean vignette) {
+		public static final CameraOverlays VANILLA = new CameraOverlays(true, true);
 	}
 
 	private boolean enabled(Pattern key, Map<String, String> defines) {

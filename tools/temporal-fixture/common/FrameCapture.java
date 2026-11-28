@@ -18,8 +18,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** Test-only Fabric mod. Each screenshot and pose belongs to one completed world render. */
 public final class FrameCapture {
-	private static final int FRAMES = Integer.getInteger("fixture.count", 240);
-	private static final int STRIDE = Integer.getInteger("fixture.downsample", 1);
+	private static final int FRAMES = positive("fixture.count", 240);
+	private static final int STRIDE = positive("fixture.downsample", 1);
 	private static final double GROUND = Double.parseDouble(System.getProperty("fixture.ground", "100"));
 	private static final int[] CROP = crop(System.getProperty("fixture.crop"));
 	private static final String SCENE = System.getProperty("fixture.scene", "static");
@@ -27,6 +27,7 @@ public final class FrameCapture {
 	private static final Map<Integer, List<String>> EVENTS = new HashMap<>();
 	private static volatile boolean ready;
 	private static boolean requested;
+	private static boolean reloading;
 	private static boolean done;
 	private static int render;
 	private static int warmup;
@@ -38,7 +39,7 @@ public final class FrameCapture {
 	public static void afterWorld(Minecraft game) {
 		int id = ++render;
 		var server = game.getSingleplayerServer();
-		if (done || server == null || game.player == null) {
+		if (done || reloading || server == null || game.player == null) {
 			return;
 		}
 		Path directory = game.gameDirectory.toPath().resolve("capture");
@@ -143,12 +144,34 @@ public final class FrameCapture {
 			}
 			case "turn" -> game.player.snapTo(15.75, GROUND, -4.5, (float) (65 * t), 9);
 			case "waterline" -> game.player.snapTo(15.75, GROUND - 1.0 - 1.4 * t, 10.5, 0, 5);
+			case "reload" -> {
+				if (rendered > 0 && rendered == FRAMES / 3) {
+					reloading = true;
+					game.reloadResourcePacks().whenCompleteAsync((ignored, failure) -> {
+						Path output = game.gameDirectory.toPath().resolve("capture");
+						if (failure != null) {
+							write(output.resolve("reload-error.txt"), failure + "\n");
+							done = true;
+							game.stop();
+						} else {
+							write(output.resolve("reloaded.txt"), render + "\n");
+						}
+						reloading = false;
+					}, game);
+				}
+			}
 			case "resize" -> {
 				if (rendered == FRAMES / 3) game.getWindow().setWindowed(800, 450);
 				if (rendered == FRAMES * 2 / 3) game.getWindow().setWindowed(640, 360);
 			}
 			default -> throw new IllegalArgumentException("Unknown fixture scene " + SCENE);
 		}
+	}
+
+	private static int positive(String property, int fallback) {
+		int value = Integer.parseInt(System.getProperty(property, Integer.toString(fallback)));
+		if (value < 1) throw new IllegalArgumentException(property + " must be positive");
+		return value;
 	}
 
 	private static int[] crop(String option) {

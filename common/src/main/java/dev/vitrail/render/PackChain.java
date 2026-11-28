@@ -1,5 +1,7 @@
 package dev.vitrail.render;
 
+import dev.vitrail.pack.source.ShaderProperties;
+
 import dev.vitrail.dh.DhLods;
 import dev.vitrail.glsl.PackProgram;
 import dev.vitrail.pack.model.ProgramNames;
@@ -662,6 +664,12 @@ public final class PackChain {
 	 */
 	public static boolean drawingPack() {
 		return active != null && !disabled;
+	}
+
+	/** HUD and screen effect extraction also run while the pack is disabled or loading. */
+	public static ShaderProperties.CameraOverlays cameraOverlays() {
+		PackChain chain = active;
+		return chain == null || disabled ? ShaderProperties.CameraOverlays.VANILLA : chain.values.overlays();
 	}
 
 	/**
