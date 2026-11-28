@@ -155,19 +155,29 @@ public final class ExprFunctions {
 			}
 		}
 		{
-			ExprFunctions.<II2BFunction>addBooleanVectorizable("equals", (a, b) -> a == b);
+			ExprFunctions.<II2BFunction>add("equals", (a, b) -> a == b);
 			ExprFunctions.<FF2BFunction>add("equals", (a, b) -> a == b);
 
-			ExprFunctions.addBinaryToBooleanOpJOML("equal", VectorType.VEC2, false, Vector2f::equals);
-			ExprFunctions.addBinaryToBooleanOpJOML("equal", VectorType.VEC3, false, Vector3f::equals);
-			ExprFunctions.addBinaryToBooleanOpJOML("equal", VectorType.VEC4, false, Vector4f::equals);
+			ExprFunctions.addBinaryToBooleanOpJOML("equal", VectorType.VEC2, false, ExprFunctions::componentsEqual);
+			ExprFunctions.addBinaryToBooleanOpJOML("equals", VectorType.VEC2, false, ExprFunctions::componentsEqual);
+			ExprFunctions.addBinaryToBooleanOpJOML("equal", VectorType.VEC3, false, ExprFunctions::componentsEqual);
+			ExprFunctions.addBinaryToBooleanOpJOML("equals", VectorType.VEC3, false, ExprFunctions::componentsEqual);
+			ExprFunctions.addBinaryToBooleanOpJOML("equal", VectorType.VEC4, false, ExprFunctions::componentsEqual);
+			ExprFunctions.addBinaryToBooleanOpJOML("equals", VectorType.VEC4, false, ExprFunctions::componentsEqual);
 
-			ExprFunctions.<II2BFunction>addBooleanVectorizable("notEquals", (a, b) -> a != b);
+			ExprFunctions.<II2BFunction>add("notEquals", (a, b) -> a != b);
 			ExprFunctions.<FF2BFunction>add("notEquals", (a, b) -> a != b);
 
-			ExprFunctions.addBinaryToBooleanOpJOML("equal", VectorType.VEC2, true, Vector2f::equals);
-			ExprFunctions.addBinaryToBooleanOpJOML("equal", VectorType.VEC3, true, Vector3f::equals);
-			ExprFunctions.addBinaryToBooleanOpJOML("equal", VectorType.VEC4, true, Vector4f::equals);
+			ExprFunctions.addBinaryToBooleanOpJOML("notEquals", VectorType.VEC2, true, ExprFunctions::componentsEqual);
+			ExprFunctions.addBinaryToBooleanOpJOML("notEquals", VectorType.VEC3, true, ExprFunctions::componentsEqual);
+			ExprFunctions.addBinaryToBooleanOpJOML("notEquals", VectorType.VEC4, true, ExprFunctions::componentsEqual);
+
+			ExprFunctions.addBinaryToBooleanOpJOML("equals", VectorType.I_VEC2, false, Vector2i::equals);
+			ExprFunctions.addBinaryToBooleanOpJOML("equals", VectorType.I_VEC3, false, Vector3i::equals);
+			ExprFunctions.addBinaryToBooleanOpJOML("equals", VectorType.I_VEC4, false, Vector4i::equals);
+			ExprFunctions.addBinaryToBooleanOpJOML("notEquals", VectorType.I_VEC2, true, Vector2i::equals);
+			ExprFunctions.addBinaryToBooleanOpJOML("notEquals", VectorType.I_VEC3, true, Vector3i::equals);
+			ExprFunctions.addBinaryToBooleanOpJOML("notEquals", VectorType.I_VEC4, true, Vector4i::equals);
 
 			ExprFunctions.<II2BFunction>add("lessThanOrEquals", (a, b) -> a <= b);
 			ExprFunctions.<FF2BFunction>add("lessThanOrEquals", (a, b) -> a <= b);
@@ -286,10 +296,8 @@ public final class ExprFunctions {
 				// ExprFunctions.addUnaryOpJOML("frac", VectorType.VEC4, Vector4f::??);
 
 				// optifine
-				// TODO: why does Math.round give an int?
-				// ExprFunctions.<F2FFunction>addVectorizable("round", (a) -> (float) Math.round(a));
-				// TODO maybe add round with a specifyable precission?
-				// ExprFunctions.<F2IFunction>addVectorizable("round", (a) -> (int) Math.round(a));
+				ExprFunctions.<F2IFunction>add("round", Math::round);
+				ExprFunctions.<F2FFunction>add("round", a -> (float) Math.round(a));
 
 
 				// mod is also already an operator
@@ -323,7 +331,7 @@ public final class ExprFunctions {
 									params[0].evaluateTo(context, functionReturn);
 									float min = functionReturn.floatReturn;
 									for (int i = 1; i < params.length; i++) {
-										params[1].evaluateTo(context, functionReturn);
+										params[i].evaluateTo(context, functionReturn);
 										min = Math.min(min, functionReturn.floatReturn);
 									}
 									functionReturn.floatReturn = min;
@@ -340,7 +348,7 @@ public final class ExprFunctions {
 									params[0].evaluateTo(context, functionReturn);
 									float max = functionReturn.floatReturn;
 									for (int i = 1; i < params.length; i++) {
-										params[1].evaluateTo(context, functionReturn);
+										params[i].evaluateTo(context, functionReturn);
 										max = Math.max(max, functionReturn.floatReturn);
 									}
 									functionReturn.floatReturn = max;
@@ -357,7 +365,7 @@ public final class ExprFunctions {
 									params[0].evaluateTo(context, functionReturn);
 									int min = functionReturn.intReturn;
 									for (int i = 1; i < params.length; i++) {
-										params[1].evaluateTo(context, functionReturn);
+										params[i].evaluateTo(context, functionReturn);
 										min = Math.min(min, functionReturn.intReturn);
 									}
 									functionReturn.intReturn = min;
@@ -374,7 +382,7 @@ public final class ExprFunctions {
 									params[0].evaluateTo(context, functionReturn);
 									int max = functionReturn.intReturn;
 									for (int i = 1; i < params.length; i++) {
-										params[1].evaluateTo(context, functionReturn);
+										params[i].evaluateTo(context, functionReturn);
 										max = Math.max(max, functionReturn.intReturn);
 									}
 									functionReturn.intReturn = max;
@@ -435,7 +443,10 @@ public final class ExprFunctions {
 				{
 					// fmod
 					ExprFunctions.<II2IFunction>addVectorizable("fmod", Math::floorMod);
-					ExprFunctions.<FF2FFunction>add("fmod", (a, b) -> (a % b + b) % b);
+					ExprFunctions.<FF2FFunction>add("fmod", (a, b) -> {
+						float remainder = a % b;
+						return remainder != 0 && (remainder < 0) != (b < 0) ? remainder + b : remainder;
+					});
 				}
 				{
 					Random random = new Random();
@@ -503,8 +514,8 @@ public final class ExprFunctions {
 												params[i + 1].evaluateTo(context, functionReturn);
 												return;
 											}
-											params[finalLength].evaluateTo(context, functionReturn);
 										}
+										params[finalLength].evaluateTo(context, functionReturn);
 									}
 								});
 							}
@@ -526,8 +537,17 @@ public final class ExprFunctions {
 		// casts
 		{
 			addImplicitCast(Type.Int, Type.Float, r -> r.floatReturn = r.intReturn);
-			// this is actually done by round i think
+			ExprFunctions.<I2IFunction>add("int", value -> value);
+			addCast("int", Type.Float, Type.Int, r -> r.intReturn = (int) r.floatReturn);
 			addExplicitCast(Type.Float, Type.Int, r -> r.intReturn = (int) r.floatReturn);
+
+			// Integer vector arithmetic produces arrays; engine uniforms and accessors consume JOML.
+			addCast("<cast>", VectorType.of(Type.Int, 2), VectorType.I_VEC2,
+					r -> r.objectReturn = new Vector2i((int[]) r.objectReturn));
+			addCast("<cast>", VectorType.of(Type.Int, 3), VectorType.I_VEC3,
+					r -> r.objectReturn = new Vector3i((int[]) r.objectReturn));
+			addCast("<cast>", VectorType.of(Type.Int, 4), VectorType.I_VEC4,
+					r -> r.objectReturn = new Vector4i((int[]) r.objectReturn));
 
 			// Added here, and not in Iris. Iris registers a boolean uniform as a boolean and needs
 			// no such rule; our catalogue has no boolean shape, so a value like is_hurt arrives as
@@ -902,9 +922,11 @@ public final class ExprFunctions {
 
 	static <T extends TypedFunction> void addVectorized(String name, T function) {
 		if (function.getReturnType() instanceof Type.Primitive) {
-			add(name, new VectorizedFunction(function, 2));
-			add(name, new VectorizedFunction(function, 3));
-			add(name, new VectorizedFunction(function, 4));
+			for (int size = 2; size <= 4; size++) {
+				int width = size;
+				Type result = new VectorType.ArrayVector(function.getReturnType(), width);
+				builder.addDynamicFunction(name, result, () -> new VectorizedFunction(function, width));
+			}
 		} else {
 			throw new IllegalArgumentException(name + " is not vectorizable");
 		}
@@ -915,20 +937,8 @@ public final class ExprFunctions {
 		addVectorized(name, function);
 	}
 
-	static <T extends TypedFunction> void addBooleanVectorizable(String name, T function) {
-		assert function.getReturnType().equals(Type.Boolean);
-		add(name, function);
-		if (function.getReturnType() instanceof Type.Primitive) {
-			add(name, new BooleanVectorizedFunction(function, 2));
-			add(name, new BooleanVectorizedFunction(function, 3));
-			add(name, new BooleanVectorizedFunction(function, 4));
-		} else {
-			throw new IllegalArgumentException(name + " is not vectorizable");
-		}
-	}
-
 	static <T> void addUnaryOpJOML(String name, VectorType.JOMLVector<T> type, BiConsumer<T, T> function) {
-		builder.add(name, new AbstractTypedFunction(
+		builder.addDynamicFunction(name, type, () -> new AbstractTypedFunction(
 			type,
 			new Type[]{type}
 		) {
@@ -947,7 +957,7 @@ public final class ExprFunctions {
 	}
 
 	static <T> void addBinaryOpJOML(String name, VectorType.JOMLVector<T> type, TriConsumer<T, T, T> function) {
-		builder.add(name, new AbstractTypedFunction(
+		builder.addDynamicFunction(name, type, () -> new AbstractTypedFunction(
 			type,
 			new Type[]{type, type}
 		) {
@@ -969,7 +979,7 @@ public final class ExprFunctions {
 	}
 
 	static <T> void addTernaryOpJOML(String name, VectorType.JOMLVector<T> type, QuadConsumer<T, T, T, T> function) {
-		builder.add(name, new AbstractTypedFunction(
+		builder.addDynamicFunction(name, type, () -> new AbstractTypedFunction(
 			type,
 			new Type[]{type, type, type}
 		) {
@@ -993,13 +1003,25 @@ public final class ExprFunctions {
 		});
 	}
 
+	private static boolean componentsEqual(Vector2f a, Vector2f b) {
+		return a.x == b.x && a.y == b.y;
+	}
+
+	private static boolean componentsEqual(Vector3f a, Vector3f b) {
+		return a.x == b.x && a.y == b.y && a.z == b.z;
+	}
+
+	private static boolean componentsEqual(Vector4f a, Vector4f b) {
+		return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+	}
+
 	static <T> void addBinaryToBooleanOpJOML(
 		String name,
 		VectorType.JOMLVector<T> type,
 		boolean inverted,
 		ObjectObject2BooleanFunction<T, T> function) {
 		builder.add(name, new AbstractTypedFunction(
-			type,
+			Type.Boolean,
 			new Type[]{type, type}
 		) {
 			@SuppressWarnings("unchecked")
@@ -1011,7 +1033,7 @@ public final class ExprFunctions {
 				params[1].evaluateTo(context, functionReturn);
 				T b = (T) functionReturn.objectReturn;
 
-				functionReturn.objectReturn = function.apply(a, b) != inverted;
+				functionReturn.booleanReturn = function.apply(a, b) != inverted;
 			}
 		});
 	}

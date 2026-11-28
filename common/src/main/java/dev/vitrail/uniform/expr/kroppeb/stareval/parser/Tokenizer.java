@@ -47,7 +47,13 @@ class Tokenizer {
 				}
 			} else if (tokenRules.isNumberStart(c)) {
 				// start parsing a number
-				final String numberString = readWhile(input, tokenRules::isNumberPart);
+				String numberString = readWhile(input, tokenRules::isNumberPart);
+				if ((numberString.endsWith("E") || numberString.endsWith("e"))
+						&& !numberString.startsWith("0x") && !numberString.startsWith("0X")
+						&& input.canRead() && (input.peek() == '+' || input.peek() == '-')) {
+					input.read();
+					numberString += readWhile(input, tokenRules::isNumberPart);
+				}
 				stack.visitNumber(numberString);
 			} else if (c == '(') {
 				stack.visitOpeningParenthesis();

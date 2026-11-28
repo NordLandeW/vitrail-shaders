@@ -18,6 +18,8 @@ what the next one holds.
 - Compute passes use the workgroup dimensions declared by the pack, including when an included
   macro is redefined later. Reloading picks up edits that preserve file size and modification time.
   Packs can also use projected volume samples and conditions with fractional or octal numbers.
+- Custom uniforms calculate nested vector expressions, comparisons and component access correctly.
+  Multi-argument minimum and maximum use every value, and conditionals evaluate the selected branch.
 
 ## 0.13.0-beta
 
