@@ -132,16 +132,21 @@ public record PackFile(String name, boolean enabled, int shadowDistance, int ren
 		}
 
 		String content = text(file);
-		// The one line format, which is what every file written before this class looks like. Told
-		// apart by having no key at all rather than by counting lines, so that a stray blank line or a
-		// trailing newline does not change which format a file is read as.
-		if (!content.contains("=")) {
-			String bare = content.trim();
-
-			return NONE.equalsIgnoreCase(bare)
+		// A legacy file holds a bare pack name, which may itself contain an equals sign.
+		// Recognise single-line settings by their key and keep ordinary multi-line settings parsing.
+		String single = content.trim();
+		int equals = single.indexOf('=');
+		String firstKey = equals < 0 ? "" : single.substring(0, equals).trim().toLowerCase(Locale.ROOT);
+		boolean knownKey = switch (firstKey) {
+			case NAME_KEY, ENABLED_KEY, SHADOW_DISTANCE_KEY, RENDER_SCALE_KEY, SHADOW_MAP_SCALE_KEY -> true;
+			default -> false;
+		};
+		if (equals < 0 || (!knownKey && !single.startsWith("#")
+				&& !single.contains("\n") && !single.contains("\r"))) {
+			return NONE.equalsIgnoreCase(single)
 					? new PackFile("", false, DEFAULT_SHADOW_DISTANCE, DEFAULT_RENDER_SCALE,
 							DEFAULT_SHADOW_MAP_SCALE)
-					: new PackFile(bare, true, DEFAULT_SHADOW_DISTANCE, DEFAULT_RENDER_SCALE,
+					: new PackFile(single, true, DEFAULT_SHADOW_DISTANCE, DEFAULT_RENDER_SCALE,
 							DEFAULT_SHADOW_MAP_SCALE);
 		}
 

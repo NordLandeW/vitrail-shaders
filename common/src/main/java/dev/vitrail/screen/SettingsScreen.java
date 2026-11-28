@@ -6,6 +6,7 @@ import dev.vitrail.pack.source.PackLang;
 import dev.vitrail.render.PackChoice;
 import dev.vitrail.ScreenText;
 import dev.vitrail.settings.PackFile;
+import dev.vitrail.settings.PackImport;
 import dev.vitrail.settings.PackSession;
 import dev.vitrail.settings.SettingsFile;
 import dev.vitrail.uniform.Smoothed;
@@ -31,7 +32,6 @@ import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -43,7 +43,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
-import java.util.stream.Stream;
 
 /**
  * The pack settings screen, ported from Iris's {@code ShaderPackScreen}.
@@ -984,7 +983,7 @@ public final class SettingsScreen extends Screen implements PackHost, ScreenHost
 		for (Path pack : packs) {
 			String name = name(pack);
 			try {
-				copyInto(directory, pack);
+				PackImport.copyInto(directory, pack);
 			} catch (FileAlreadyExistsException e) {
 				announce(Component.translatable(ScreenText.COPY_ERROR_EXISTS, name)
 						.withStyle(ChatFormatting.ITALIC, ChatFormatting.RED));
@@ -1031,33 +1030,6 @@ public final class SettingsScreen extends Screen implements PackHost, ScreenHost
 				.withStyle(ChatFormatting.ITALIC, ChatFormatting.YELLOW));
 	}
 
-	/** Copies a zip, or a whole directory, into the pack folder without overwriting what is there. */
-	private static void copyInto(Path directory, Path pack) throws IOException {
-		Files.createDirectories(directory);
-		Path target = directory.resolve(name(pack));
-		if (Files.exists(target)) {
-			throw new FileAlreadyExistsException(target.toString());
-		}
-
-		if (!Files.isDirectory(pack)) {
-			Files.copy(pack, target, StandardCopyOption.COPY_ATTRIBUTES);
-
-			return;
-		}
-
-		try (Stream<Path> tree = Files.walk(pack)) {
-			for (Path entry : tree.toList()) {
-				Path to = target.resolve(pack.relativize(entry).toString());
-				if (Files.isDirectory(entry)) {
-					Files.createDirectories(to);
-				} else {
-					Files.createDirectories(to.getParent());
-					Files.copy(entry, to, StandardCopyOption.COPY_ATTRIBUTES);
-				}
-			}
-		}
-	}
-
 	private static String name(Path path) {
 		Path name = path.getFileName();
 
@@ -1071,10 +1043,10 @@ public final class SettingsScreen extends Screen implements PackHost, ScreenHost
 	 * the reload in memory, and the reload resynchronises the folder watcher on what is now on disk or
 	 * it would read the same change a second time within the second.
 	 */
-	private void applyChanges() {
+	private boolean applyChanges() {
 		PackList list = this.packList;
 		if (list == null) {
-			return;
+			return true;
 		}
 
 		PackFile asked = PackChoice.askedFor();
@@ -1089,46 +1061,44 @@ public final class SettingsScreen extends Screen implements PackHost, ScreenHost
 		// a pack without loading it: the values were set on it, they belong in its file, and throwing
 		// them away here would give back exactly the behaviour this replaced. The low profile someone
 		// just picked has to survive the switch, or they pay the high one anyway.
-		boolean settingsAreForTheChosenPack = samePack || this.previewing;
-		if (!settingsAreForTheChosenPack) {
-			MenuValues current = this.values;
-			if (current != null) {
-				current.clearPending();
-			}
+		MenuValues current = this.values;
+		PackSession loaded = this.session;
+		boolean settingsAreForTheChosenPack = (loaded != null && chosen.equals(loaded.packFileName()))
+				|| (!this.previewing && samePack);
+		boolean pending = settingsAreForTheChosenPack && current != null && loaded != null
+				&& current.pendingCount() > 0;
+		if (pending && !writePendingSettings(loaded, current)) {
+			return false;
 		}
 
-		boolean wrote = settingsAreForTheChosenPack && writePendingSettings();
-		if (!samePack || enabled != asked.enabled()) {
-			wrote |= writePackFile(chosen, enabled);
+		boolean selectionChanged = !samePack || enabled != asked.enabled();
+		if (selectionChanged && !writePackFile(chosen, enabled)) {
+			return false;
 		}
 
-		if (wrote) {
+		if (current != null && (pending || !settingsAreForTheChosenPack)) {
+			current.clearPending();
+		}
+		if (pending || selectionChanged) {
 			reloadPack();
 		}
 
 		list.markSelectedApplied();
 		refreshViewSwitch();
+		return true;
 	}
 
 	/**
-	 * Lays what is pending over what is on disk and writes the result, or answers no when there is
-	 * nothing pending.
+	 * Lays what is pending over what is on disk and writes the result.
 	 * <p>
 	 * Read again first: the file is shared with Iris and edited by hand, and laying the pending table
 	 * over what is on disk is what keeps two edits from erasing each other.
 	 */
-	private boolean writePendingSettings() {
-		PackSession loaded = this.session;
-		MenuValues current = this.values;
-		if (loaded == null || current == null || current.pendingCount() == 0) {
-			return false;
-		}
-
+	private boolean writePendingSettings(PackSession loaded, MenuValues current) {
 		try {
 			SettingsFile.Stored onDisk = SettingsFile.read(loaded.settingsFile());
 			current.rebase(onDisk.values(), loaded.forcedText());
 			SettingsFile.write(loaded.settingsFile(), new SettingsFile.Stored(current.toSave()));
-			current.clearPending();
 			this.error = null;
 		} catch (IOException | RuntimeException e) {
 			this.error = String.valueOf(e.getMessage());
@@ -1189,8 +1159,8 @@ public final class SettingsScreen extends Screen implements PackHost, ScreenHost
 			if (current != null) {
 				current.clearPending();
 			}
-		} else {
-			applyChanges();
+		} else if (!applyChanges()) {
+			return;
 		}
 
 		closePackList();

@@ -21,6 +21,9 @@ what the next one holds.
 - Custom uniforms calculate nested vector expressions, comparisons and component access correctly.
   Multi-argument minimum and maximum use every value, and conditionals evaluate the selected branch.
 - A failed PBR sprite no longer leaves its partially built images in native memory.
+- The settings screen keeps pending edits when saving fails and remembers keyboard slider changes.
+  A failed import can be retried with the same file name. Older selections containing an equals
+  sign are read correctly.
 
 ## 0.13.0-beta
 

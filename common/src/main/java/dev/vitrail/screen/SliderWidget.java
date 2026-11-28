@@ -17,10 +17,8 @@ import net.minecraft.util.Mth;
  * The same setting, walked through by dragging, for the names a pack lists in {@code sliders=}. This
  * is Iris's {@code SliderElementWidget}.
  * <p>
- * <b>Nothing is queued while the handle is moving.</b> A drag moves the index and redraws the label,
- * and only letting go writes it into the values, which is what keeps a drag across twenty values from
- * being twenty pending changes. Letting go is the mouse being released, the mouse leaving the cell, or
- * the focus going elsewhere while the keyboard was driving it.
+ * A mouse drag commits on release. Keyboard steps queue immediately so that closing the screen
+ * or rebuilding its rows before the next draw still preserves the displayed value.
  * <p>
  * Two widths, both Iris's: a thin marker while the cell is not being touched, drawn inside the value
  * box by {@link OptionWidget#drawWithValue}, and a wider handle on a track of its own once it is.
@@ -39,6 +37,7 @@ public final class SliderWidget extends ValueWidget {
 	private static final int TEXT_INSET = 7;
 
 	private boolean dragging;
+	private boolean keyboardDrag;
 
 	public SliderWidget(MenuOption option) {
 		super(option);
@@ -62,11 +61,6 @@ public final class SliderWidget extends ValueWidget {
 		measure(VALUE_WIDTH);
 
 		if (!hovered && !isFocused()) {
-			if (this.usedKeyboard) {
-				this.usedKeyboard = false;
-				this.dragging = false;
-			}
-
 			drawWithValue(graphics, false, position(), PREVIEW_WIDTH);
 		} else {
 			drawSlider(graphics);
@@ -82,17 +76,16 @@ public final class SliderWidget extends ValueWidget {
 			tooltip(graphics, plainLabel(), tipX, tipY, hovered);
 		}
 
-		if (this.usedKeyboard && !isFocused()) {
-			this.usedKeyboard = false;
+		if (this.dragging && this.keyboardDrag && !isFocused()) {
 			release();
 		}
 
-		if (this.dragging && !this.usedKeyboard) {
+		if (this.dragging && !this.keyboardDrag) {
 			if (!hovered) {
 				release();
+			} else {
+				drag(mouseX);
 			}
-
-			drag(mouseX);
 		}
 	}
 
@@ -134,6 +127,7 @@ public final class SliderWidget extends ValueWidget {
 	}
 
 	private void release() {
+		this.keyboardDrag = false;
 		this.dragging = false;
 		queue();
 		host().refresh();
@@ -153,6 +147,8 @@ public final class SliderWidget extends ValueWidget {
 		}
 
 		if (Minecraft.getInstance().hasShiftDown()) {
+			this.dragging = false;
+			this.keyboardDrag = false;
 			if (originalValue()) {
 				host().refresh();
 			}
@@ -162,7 +158,9 @@ public final class SliderWidget extends ValueWidget {
 			return true;
 		}
 
+		this.keyboardDrag = false;
 		this.dragging = true;
+		drag((int) event.x());
 		ScreenDraw.clickSound();
 
 		return true;
@@ -180,6 +178,8 @@ public final class SliderWidget extends ValueWidget {
 
 		if (event.isConfirmation()) {
 			if (event.hasShiftDown()) {
+				this.dragging = false;
+				this.keyboardDrag = false;
 				if (originalValue()) {
 					host().refresh();
 				}
@@ -189,16 +189,21 @@ public final class SliderWidget extends ValueWidget {
 				return true;
 			}
 
-			this.dragging = !this.dragging;
-			this.usedKeyboard = true;
-			ScreenDraw.clickSound();
+			if (this.dragging) {
+				release();
+			} else {
+				this.dragging = true;
+				this.keyboardDrag = true;
+				ScreenDraw.clickSound();
+			}
 
 			return true;
 		}
 
-		if (this.dragging && this.usedKeyboard && (event.isLeft() || event.isRight())) {
+		if (this.dragging && this.keyboardDrag && (event.isLeft() || event.isRight())) {
 			this.index = Mth.clamp(this.index + (event.isLeft() ? -1 : 1), 0, steps());
 			updateLabels();
+			queue();
 
 			return true;
 		}
@@ -208,10 +213,11 @@ public final class SliderWidget extends ValueWidget {
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
-		if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
+		if (event.button() != InputConstants.MOUSE_BUTTON_LEFT || !this.dragging || this.keyboardDrag) {
 			return super.mouseReleased(event);
 		}
 
+		drag((int) event.x());
 		release();
 
 		return true;
