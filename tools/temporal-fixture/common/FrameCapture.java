@@ -32,6 +32,8 @@ public final class FrameCapture {
 	private static int render;
 	private static int warmup;
 	private static int captured;
+	private static int previousCapture;
+	private static int gaps;
 	private static long start;
 
 	private FrameCapture() {}
@@ -72,7 +74,7 @@ public final class FrameCapture {
 				}
 			});
 		}
-		if (!ready || game.gui.screen() != null) {
+		if (!ready || (captured == 0 && game.gui.screen() != null)) {
 			return;
 		}
 		if (start == 0) {
@@ -84,12 +86,19 @@ public final class FrameCapture {
 		}
 		if (captured == FRAMES) {
 			if (SAVED.get() == FRAMES) {
-				write(directory.resolve("complete.txt"), FRAMES + " consecutive world renders\n");
+				String sequence = gaps == 0 ? " consecutive world renders"
+						: " world renders in " + (gaps + 1) + " contiguous segments";
+				write(directory.resolve("complete.txt"), FRAMES + sequence + "\n");
 				done = true;
 				game.stop();
 			}
 			return;
 		}
+		if (previousCapture != 0 && id != previousCapture + 1) {
+			write(directory.resolve("gaps.csv"), previousCapture + "," + id + "\n");
+			gaps++;
+		}
+		previousCapture = id;
 		var camera = game.gameRenderer.mainCamera();
 		var eye = camera.position();
 		var target = game.gameRenderer.mainRenderTarget();

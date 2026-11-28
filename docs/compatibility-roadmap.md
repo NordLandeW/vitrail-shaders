@@ -27,6 +27,11 @@ Both packs also completed 96-frame in-world resource reload runs on 26.3 Fabric
 at their defaults. A 360-frame saved-preset sequence switched from iterationRP
 to Complementary and back using the same settings operations as the pack menu.
 The returning iterationRP frame showed the original terrain and reflections.
+A separate 320-frame Complementary run visited a marked glowstone courtyard
+in the Nether and returned to the pool. Both dimension-specific programs drew
+the landmarks on Vitrail and Iris. Travel and resource reload introduce gaps
+in recorded world renders, so their transition pairs were excluded from water
+change measurements.
 
 ## Complementary Unbound r5.9.3
 
@@ -56,7 +61,11 @@ were 83, 104 and 108 ms respectively. The largest change in a subsequent native-
 between the camera and water. In an unobstructed 180 by 84 part of that
 reflection, the 95th percentiles were 2.15, 2.49 and 1.96 respectively.
 The updated run still had more variation than Iris. Neither shoreline
-sequence isolated a repeated flash.
+sequence isolated a repeated flash. A final 120-frame capture copied the deployed
+JAR back into the isolated full profile and confirmed consecutive render IDs.
+The same unobstructed region measured 1.59 at the 95th percentile. Median
+frame spacing was 17.1 ms in that run and 33.8 ms on Iris, so those per-frame
+figures reflect different amounts of wave movement.
 
 Full-resolution PNG recording lengthened frame intervals. Waterline images were
 reduced to one quarter of the dimensions after rendering to limit this overhead.

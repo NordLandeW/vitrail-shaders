@@ -116,7 +116,10 @@ For the overlay test, place the player underwater in a roofed room, render a
 constant grey final colour and capture three presets with both overlays off,
 only `underwaterOverlay` on and only `vignette` on. Keep the game's vignette
 option enabled. Measure the same corner and centre in each capture. `complete.txt` is written
-after every requested PNG has reached disk. The fixture then closes the client.
+after every requested PNG has reached disk. It gives the number of contiguous
+segments. If world renders were skipped, `gaps.csv` records the last render
+ID before and the first after each gap. Compare frames within a segment.
+The fixture then closes the client.
 
 ## Scenes and failure criteria
 
