@@ -25,6 +25,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.IntBinaryOperator;
 
 /**
  * The two images that follow one atlas of the game: the same size, the same mip chain, and each
@@ -85,7 +86,7 @@ final class PbrAtlas implements AutoCloseable {
 			for (PbrMap map : PbrMap.values()) {
 				built.fill(atlas, map, sprites, resources, labPbr);
 			}
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | Error e) {
 			built.close();
 
 			throw e;
@@ -190,94 +191,79 @@ final class PbrAtlas implements AutoCloseable {
 		}
 
 		NativeImage image = null;
-		FrameSize frame;
 		try {
 			try (InputStream stream = resource.get().open()) {
 				image = NativeImage.read(stream);
 			}
 
-			// The first frame and not the image: a map beside an animated sprite is as tall as its
-			// albedo is, and the whole strip scaled onto one sprite would be a smear of every frame.
 			Optional<AnimationMetadataSection> animation = resource.get().metadata()
 					.getSection(AnimationMetadataSection.TYPE);
-			NativeImage read = image;
-			frame = animation
-					.map(section -> section.calculateFrameSize(read.getWidth(), read.getHeight()))
-					.orElseGet(() -> new FrameSize(read.getWidth(), read.getHeight()));
+			int imageWidth = image.getWidth();
+			int imageHeight = image.getHeight();
+			FrameSize frame = animation.map(section -> section.calculateFrameSize(imageWidth, imageHeight))
+					.orElseGet(() -> new FrameSize(imageWidth, imageHeight));
+			if (frame.width() > imageWidth || frame.height() > imageHeight
+					|| frame.width() <= 0 || frame.height() <= 0) {
+				Vitrail.logger().warn("{} declares a frame of {}x{} and is {}x{}, so its sprite keeps "
+						+ "the flat {} value", location, frame.width(), frame.height(), imageWidth,
+						imageHeight, map.sampler());
+				return null;
+			}
+
+			return buildSprite(sprite, map, labPbr, levels, width, image, frame);
 		} catch (IOException | RuntimeException e) {
-			// The whole read in one try, the close of the stream included: a failure between the
-			// decode and the metadata leaves the image allocated with nothing holding it, and
-			// native memory nothing points at is not memory anything gets back.
+			Vitrail.logger().warn("{} could not be read, so its sprite keeps the flat {} value",
+					location, map.sampler(), e);
+			return null;
+		} finally {
 			if (image != null) {
 				image.close();
 			}
-
-			Vitrail.logger().warn("{} could not be read, so its sprite keeps the flat {} value",
-					location, map.sampler(), e);
-
-			return null;
 		}
+	}
 
-		// A frame the file cannot hold is refused here rather than at the first pixel read out of
-		// bounds, and the sprite is the unit refused. A .mcmeta beside a map is written by hand and
-		// nothing validates it: calculateFrameSize hands back a declared width and height without
-		// ever comparing them to the image. Left to throw, one badly written file took the whole
-		// atlas down with it - both maps, every sprite - and every block in the world went flat.
-		// Iris refuses the same UNIT, one sprite and one map, on a narrower question: its test is
-		// that the image is a whole number of frames (AtlasPBRLoader.java:121-125), so a file that
-		// declares a frame smaller than itself but not a divisor of it is refused there and cropped
-		// here. What that costs is a map read from the first frame instead of not read at all.
-		if (frame.width() > image.getWidth() || frame.height() > image.getHeight()
-				|| frame.width() <= 0 || frame.height() <= 0) {
-			Vitrail.logger().warn("{} declares a frame of {}x{} and is {}x{}, so its sprite keeps "
-					+ "the flat {} value", location, frame.width(), frame.height(), image.getWidth(),
-					image.getHeight(), map.sampler());
-			image.close();
-
-			return null;
-		}
-
-		int target = sprite.contents().width();
-		int targetHeight = sprite.contents().height();
-
-		NativeImage first = crop(image, frame.width(), frame.height());
-		image.close();
-
-		NativeImage sized = scale(first, target, targetHeight);
-		if (sized != first) {
-			first.close();
-		}
-
-		// The stitcher gives every sprite a border of replicated texels, so what the atlas holds at
-		// its slot is wider than the sprite. The width of that border is not exposed anywhere, and
-		// it is not a constant either: it is 1 << mipLevel widened again by the anisotropy setting
-		// ({@code texture/Stitcher.java:33}). It comes back out of the first texture coordinate,
-		// which the sprite built as (x + padding) / atlasWidth and which is exact because an atlas
-		// is a power of two wide.
+	private static Sprite buildSprite(TextureAtlasSprite sprite, PbrMap map, boolean labPbr,
+			int levels, int width, NativeImage source, FrameSize frame) {
+		// The first texture coordinate includes the stitcher's replicated border.
 		int padding = Math.max(0, Math.round(sprite.getU0() * width) - sprite.getX());
-
 		NativeImage[] chain = new NativeImage[levels];
-		NativeImage level = sized;
-		for (int index = 0; index < levels; index++) {
-			if (index > 0) {
-				NativeImage smaller = reduce(level, map, labPbr);
-				if (level != sized) {
-					level.close();
-				}
-
-				level = smaller;
+		NativeImage level = source;
+		try {
+			if (source.getWidth() != frame.width() || source.getHeight() != frame.height()) {
+				level = pixels(frame.width(), frame.height(), source::getPixel);
 			}
 
-			chain[index] = pad(level, padding >> index);
+			NativeImage sized = scale(level, sprite.contents().width(), sprite.contents().height());
+			if (level != sized && level != source) {
+				level.close();
+			}
+			level = sized;
+
+			for (int index = 0; index < levels; index++) {
+				if (index > 0) {
+					NativeImage smaller = reduce(level, map, labPbr);
+					if (level != source) {
+						level.close();
+					}
+					level = smaller;
+				}
+
+				chain[index] = pad(level, padding >> index);
+			}
+
+			return new Sprite(sprite.getX(), sprite.getY(), chain);
+		} catch (RuntimeException | Error failure) {
+			for (NativeImage padded : chain) {
+				if (padded != null) {
+					padded.close();
+				}
+			}
+			throw failure;
+		} finally {
+			if (level != source) {
+				level.close();
+			}
 		}
-
-		if (level != sized) {
-			level.close();
-		}
-
-		sized.close();
-
-		return new Sprite(sprite.getX(), sprite.getY(), chain);
 	}
 
 	/**
@@ -297,20 +283,20 @@ final class PbrAtlas implements AutoCloseable {
 		return Identifier.fromNamespaceAndPath(sprite.getNamespace(), "textures/" + path);
 	}
 
-	/** The top left frame of a strip, or the image itself when it is one frame. */
-	private static NativeImage crop(NativeImage image, int width, int height) {
-		if (image.getWidth() == width && image.getHeight() == height) {
-			return image.mappedCopy(pixel -> pixel);
-		}
-
-		NativeImage frame = new NativeImage(width, height, false);
-		for (int y = 0; y < height; y++) {
-			for (int x = 0; x < width; x++) {
-				frame.setPixel(x, y, image.getPixel(x, y));
+	/** Fills a newly allocated image, releasing it if any pixel cannot be produced. */
+	private static NativeImage pixels(int width, int height, IntBinaryOperator pixel) {
+		NativeImage result = new NativeImage(width, height, false);
+		try {
+			for (int y = 0; y < height; y++) {
+				for (int x = 0; x < width; x++) {
+					result.setPixel(x, y, pixel.applyAsInt(x, y));
+				}
 			}
+			return result;
+		} catch (RuntimeException | Error failure) {
+			result.close();
+			throw failure;
 		}
-
-		return frame;
 	}
 
 	/**
@@ -328,26 +314,13 @@ final class PbrAtlas implements AutoCloseable {
 		}
 
 		if (width % image.getWidth() == 0 && height % image.getHeight() == 0) {
-			NativeImage scaled = new NativeImage(width, height, false);
-			for (int y = 0; y < height; y++) {
-				for (int x = 0; x < width; x++) {
-					scaled.setPixel(x, y, image.getPixel(x * image.getWidth() / width,
-							y * image.getHeight() / height));
-				}
-			}
-
-			return scaled;
+			return pixels(width, height, (x, y) -> image.getPixel(x * image.getWidth() / width,
+					y * image.getHeight() / height));
 		}
 
-		NativeImage scaled = new NativeImage(width, height, false);
-		for (int y = 0; y < height; y++) {
-			for (int x = 0; x < width; x++) {
-				scaled.setPixel(x, y, sample(image, (x + 0.5F) * image.getWidth() / width - 0.5F,
-						(y + 0.5F) * image.getHeight() / height - 0.5F));
-			}
-		}
-
-		return scaled;
+		return pixels(width, height, (x, y) -> sample(image,
+				(x + 0.5F) * image.getWidth() / width - 0.5F,
+				(y + 0.5F) * image.getHeight() / height - 0.5F));
 	}
 
 	/** One texel of a weighted average, the four neighbours clamped to the edge of the image. */
@@ -396,18 +369,9 @@ final class PbrAtlas implements AutoCloseable {
 
 	/** The next level of the chain, on the rules the map itself carries. */
 	private static NativeImage reduce(NativeImage image, PbrMap map, boolean labPbr) {
-		NativeImage smaller = new NativeImage(image.getWidth() >> 1, image.getHeight() >> 1, false);
-		for (int y = 0; y < smaller.getHeight(); y++) {
-			for (int x = 0; x < smaller.getWidth(); x++) {
-				smaller.setPixel(x, y, map.blend(
-						image.getPixel(x * 2, y * 2),
-						image.getPixel(x * 2 + 1, y * 2),
-						image.getPixel(x * 2, y * 2 + 1),
-						image.getPixel(x * 2 + 1, y * 2 + 1), labPbr));
-			}
-		}
-
-		return smaller;
+		return pixels(image.getWidth() >> 1, image.getHeight() >> 1, (x, y) -> map.blend(
+				image.getPixel(x * 2, y * 2), image.getPixel(x * 2 + 1, y * 2),
+				image.getPixel(x * 2, y * 2 + 1), image.getPixel(x * 2 + 1, y * 2 + 1), labPbr));
 	}
 
 	/**
@@ -422,22 +386,13 @@ final class PbrAtlas implements AutoCloseable {
 	 * anisotropic filtering on.
 	 */
 	private static NativeImage pad(NativeImage image, int padding) {
-		if (padding <= 0) {
-			return image.mappedCopy(pixel -> pixel);
+		if (padding == 0) {
+			return pixels(image.getWidth(), image.getHeight(), image::getPixel);
 		}
 
-		int width = image.getWidth() + padding * 2;
-		int height = image.getHeight() + padding * 2;
-		NativeImage padded = new NativeImage(width, height, false);
-		for (int y = 0; y < height; y++) {
-			int source = Math.clamp(y - padding, 0, image.getHeight() - 1);
-			for (int x = 0; x < width; x++) {
-				padded.setPixel(x, y,
-						image.getPixel(Math.clamp(x - padding, 0, image.getWidth() - 1), source));
-			}
-		}
-
-		return padded;
+		return pixels(image.getWidth() + padding * 2, image.getHeight() + padding * 2,
+				(x, y) -> image.getPixel(Math.clamp(x - padding, 0, image.getWidth() - 1),
+						Math.clamp(y - padding, 0, image.getHeight() - 1)));
 	}
 
 	/**
