@@ -287,14 +287,7 @@ them. The mesh only carries them while the pack is drawing the entities or the h
 switch asks the game to rebuild the world, the same door F3+A uses, and it does not ask for a
 restart.
 
-The lightning bolt and the beacon beam are what still come from the game's own shader, and the mesh
-is not the reason for either: the beam binds the block layout, which the cracks over a mined block
-are decoded through, and the bolt binds the position-colour one, which a text display's background
-is decoded through. What each still wants is a **row** of its own, with the alpha test, the fog and
-the lighting that belong to it, and neither is another family's under a new name. The text of a sign
-or a name plate was with them until the eight text pipelines took rows in the table. Both reach the
-pack's image through the layer described below, along with the one glint that is addressed away from
-the main target, which means they are visible but flat, and drawn in front of what should hide them.
+Beacon beams use the pack's own program. The opaque core writes its colour, material and depth before deferred shading. The translucent halo blends with the targets produced by deferred shading. Lightning still uses the game's shader and can appear in front of geometry when the feature layer is composed.
 
 Which target is seeded is the first draw buffer of the pass that draws the terrain, resolved through
 the fallback tree, and it is not always target zero: one pack of the corpus serves its terrain

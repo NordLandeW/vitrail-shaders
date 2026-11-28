@@ -103,6 +103,9 @@ public enum VertexInputs {
 	 */
 	MOVING_BLOCK,
 
+	/** Fullbright block vertices for the opaque core and translucent halo of a beacon beam. */
+	BEACON_BEAM,
+
 	/**
 	 * The game's lines mesh, the block outline first among them: four elements out of which the
 	 * names a {@code gbuffers_line} program reads are made, and a wrapper around the pack's main
@@ -181,7 +184,7 @@ public enum VertexInputs {
 	 * the mesh.
 	 */
 	public boolean fullbright() {
-		return this == ENTITY_FULLBRIGHT || this == CRUMBLING;
+		return this == ENTITY_FULLBRIGHT || this == CRUMBLING || this == BEACON_BEAM;
 	}
 
 	/**
@@ -239,7 +242,7 @@ public enum VertexInputs {
 			case ENTITY, ENTITY_FULLBRIGHT -> EntityVertex.ATTRIBUTES;
 			case GLINT -> GlintVertex.ATTRIBUTES;
 			case CRUMBLING -> CrumblingVertex.ATTRIBUTES;
-			case MOVING_BLOCK -> MovingBlockVertex.ATTRIBUTES;
+			case MOVING_BLOCK, BEACON_BEAM -> MovingBlockVertex.ATTRIBUTES;
 			case LINES -> LinesVertex.ATTRIBUTES;
 			case GLYPH -> GlyphVertex.ATTRIBUTES;
 			case PARTICLE -> ParticleVertex.ATTRIBUTES;

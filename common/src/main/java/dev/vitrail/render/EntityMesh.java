@@ -175,29 +175,13 @@ public final class EntityMesh {
 		return carrying;
 	}
 
-	/**
-	 * What a binding of {@code pipeline} declared as {@code declared} really is while the mesh
-	 * carries: this format wherever the game declares its own entity one, the moving-block format
-	 * wherever one of the game's three moving-block pipelines declares the block one, and
-	 * {@code declared} everywhere else.
-	 * <p>
-	 * By identity and not by equality, because that is the question: a pipeline of this engine's own
-	 * already binds one of the two extended formats and must be handed straight back, and it is a
-	 * format equal to neither. Null passes through, a pipeline being free to leave a binding unused.
-	 * <p>
-	 * <strong>The block format moves for three pipelines and not for every one declaring it</strong>,
-	 * where Iris moves it everywhere ({@code MixinRenderPipeline.java:29-33}). The breaking overlay
-	 * and the beacon beam declare it too and nothing here serves their elements, {@code
-	 * CrumblingVertex} carrying what the overlay's four cost, and the chunk pipelines are Sodium's to
-	 * draw. What it costs: another pipeline declaring the block format, the beacon beam among them,
-	 * hands a pack the prologue's stand-ins for those elements rather than computed ones.
-	 */
-	public static @Nullable VertexFormat binding(RenderPipeline pipeline,
-			@Nullable VertexFormat declared) {
-		if (!carrying) {
-			return declared;
-		}
+	/** The format used for new draws. A disabled entity mesh leaves the game's bindings intact. */
+	public static @Nullable VertexFormat binding(RenderPipeline pipeline, @Nullable VertexFormat declared) {
+		return carrying ? extendedBinding(pipeline, declared) : declared;
+	}
 
+	/** Also used by the shader loader before the render thread installs the extended bindings. */
+	static @Nullable VertexFormat extendedBinding(RenderPipeline pipeline, @Nullable VertexFormat declared) {
 		@SuppressWarnings("ReferenceEquality")
 		boolean entity = declared == DefaultVertexFormat.ENTITY;
 		if (entity) {
@@ -207,7 +191,7 @@ public final class EntityMesh {
 		@SuppressWarnings("ReferenceEquality")
 		boolean block = declared == DefaultVertexFormat.BLOCK;
 
-		return block && movingBlock(pipeline) ? MOVING_BLOCK_FORMAT : declared;
+		return block && extendedBlock(pipeline) ? MOVING_BLOCK_FORMAT : declared;
 	}
 
 	/**
@@ -220,6 +204,16 @@ public final class EntityMesh {
 	public static boolean movingBlock(RenderPipeline pipeline) {
 		return pipeline == RenderPipelines.SOLID_BLOCK || pipeline == RenderPipelines.CUTOUT_BLOCK
 				|| pipeline == RenderPipelines.TRANSLUCENT_BLOCK;
+	}
+
+	@SuppressWarnings("ReferenceEquality")
+	static boolean beaconBeam(RenderPipeline pipeline) {
+		return pipeline == RenderPipelines.BEACON_BEAM_OPAQUE || pipeline == RenderPipelines.BEACON_BEAM_TRANSLUCENT;
+	}
+
+	/** Pipelines whose block vertices carry face normals, tangents and midpoints while shaders are active. */
+	public static boolean extendedBlock(RenderPipeline pipeline) {
+		return movingBlock(pipeline) || beaconBeam(pipeline);
 	}
 
 	/**

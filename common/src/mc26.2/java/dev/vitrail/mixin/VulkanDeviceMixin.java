@@ -143,12 +143,12 @@ public abstract class VulkanDeviceMixin implements StalePipelines {
 	 * Whether this is one of the game's entity pipelines, read off the DECLARED formats and not the
 	 * getter: {@code RenderPipelineMixin} rewrites the getter while the mesh carries, which would
 	 * make a pack's own pipelines answer yes here. Those follow their chain, not this cache walk.
-	 * By identity, the same question {@code EntityMesh.binding} asks. The three pipelines a moving
-	 * block is drawn with answer yes as well, their binding moving with the same answer.
+	 * By identity, the same question {@code EntityMesh.binding} asks. Moving blocks and beacon
+	 * beams also change vertex stride with this binding.
 	 */
 	@Unique
 	private static boolean declaresGameEntity(RenderPipeline pipeline) {
-		if (EntityMesh.movingBlock(pipeline)) {
+		if (EntityMesh.extendedBlock(pipeline)) {
 			return true;
 		}
 

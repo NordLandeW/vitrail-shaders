@@ -63,19 +63,9 @@ import java.util.Optional;
  * phases, each one depth tested against the last. It composes nothing, so the question cannot arise
  * there.
  * <p>
- * What stops that here: {@link EntityDraw} serves the blending half of the entities, the eyes and
- * the text inside this same bracket and the families nobody serves yet stay the game's, the beacon
- * beam and the lightning, plus the one glint that is addressed away from the main target and handed
- * back with them. No draw takes both roads, but the ones left here are drawn into a layer of this
- * class's own and that layer is composed ONCE, at {@code PackChain.closeFeatures}, over a full
- * screen quad carrying no depth attachment and therefore no depth test.
- * <p>
- * What it costs the image: everything still left to the game is painted in front of everything
- * served, however far behind it stands. The game draws the shadows, then the translucent models,
- * then the see-through name plates, the name plates and the texts, in that order
- * ({@code feature/FeatureRenderDispatcher.java:211-215}), and the beams and the bolts are among the
- * translucent models, so the shape of it is a beacon beam reading through the mob that should hide
- * it. It shrinks family by family as those families arrive, and it goes with this class.
+ * {@link EntityDraw} draws the beacon, entities, eyes and text into the pack's attachments.
+ * Lightning still reaches this layer. Composing the layer without a depth test can put a bolt
+ * in front of an entity that should hide it.
  * <p>
  * <strong>The text left it under some packs and not under others, and that is the pack's answer
  * rather than this file's.</strong> A draw {@link EntityDraw} records is one the game never makes,

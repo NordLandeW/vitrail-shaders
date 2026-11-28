@@ -14,13 +14,6 @@ import java.util.Set;
  * two signed shorts. The order is the format's own and is not the particle mesh's, which carries the
  * same four names in another one.
  * <p>
- * <strong>Named after the family and not after the format</strong>, which {@link GlintVertex} is the
- * other instance of. The beacon beam binds that same format and is not served, and the name says
- * which of the two this head was written against rather than claiming the format outright. Nothing
- * here would refuse the beam: Iris draws it at full light as well
- * ({@code pipeline/programs/ShaderKey.java:70}), so this head would answer it. What it wants is a
- * row of its own, its program, its alpha test and its fog being none of the crumbling's.
- * <p>
  * <strong>The light map is answered at full light, and that is read off Iris rather than
  * chosen.</strong> {@code pipeline/programs/ShaderKey.java:61} gives the crumbling key
  * {@code LightingModel.FULLBRIGHT}, and {@link VertexInputs#fullbright} carries the other half of

@@ -4064,40 +4064,33 @@ public final class GlslTranslator {
 			return;
 		}
 
+		List<Integer> declarations = new ArrayList<>();
 		int[] lines = this.tokens.lineNumbers();
+		int parentheses = 0;
 		for (int index = 0; index < this.tokens.size(); index++) {
 			Token token = this.tokens.get(index);
-			if (!token.identifier("out") || token.directive() != null) {
+			if (token.directive() != null || !this.unit.isLive(lines[index])) {
 				continue;
 			}
-
-			if (this.unit.isLive(lines[index]) && opensDeclaration(index)) {
-				liftOutput(index);
+			if (token.operator("(")) {
+				parentheses++;
+			} else if (token.operator(")")) {
+				parentheses--;
+			} else if (parentheses == 0 && token.identifier("out")) {
+				declarations.add(index);
 			}
 		}
 
+		boolean singleOutput = declarations.size() == 1 && this.maxFragmentOutput < 0;
+		for (int index : declarations) {
+			liftOutput(index, singleOutput);
+		}
 		for (int location : this.packOutputs.keySet()) {
 			this.maxFragmentOutput = Math.max(this.maxFragmentOutput, location);
 		}
 	}
 
-	/**
-	 * Whether this {@code out} opens a declaration rather than qualifying a function parameter.
-	 * Told apart by what stands before it: a parameter follows the opening parenthesis or a comma,
-	 * a declaration follows the end of the last one or a layout qualifier.
-	 */
-	private boolean opensDeclaration(int index) {
-		int before = this.tokens.significantBefore(index);
-		if (before < 0) {
-			return true;
-		}
-
-		Token token = this.tokens.get(before);
-
-		return token.operator(";") || token.operator("}") || token.operator(")");
-	}
-
-	private void liftOutput(int keyword) {
+	private void liftOutput(int keyword, boolean singleOutput) {
 		int start = this.tokens.statementStart(keyword);
 		int end = this.tokens.statementEnd(keyword);
 		if (start < 0 || end < 0) {
@@ -4121,10 +4114,8 @@ public final class GlslTranslator {
 			return;
 		}
 
-		// A location the pack spelled out as a number. Anything else, a macro or nothing at all,
-		// leaves no way to say where the output belongs, and inventing one would be worse than the
-		// disorder this exists to fix.
-		//
+		// A single unqualified colour output gets location zero at link time. A mix of
+		// explicit and implicit locations still leaves assignment to the compiler.
 		// A slot a gl_FragData subscript or a gl_FragColor already claimed is not refused: that
 		// rewrite counts dead branches too, and a pack that writes gl_FragData under one program
 		// symbol and declares its own output under another has both in one file, with only the
@@ -4133,7 +4124,7 @@ public final class GlslTranslator {
 		// and the expander agree on the live branch. Where they do not (rewriteFragmentOutputs
 		// says why they may), the renamed write names an output nobody declares, a refusal where
 		// the two declarations on one location were a refusal before.
-		int location = literalLocation(parts, cursor);
+		int location = singleOutput && cursor == 0 ? 0 : literalLocation(parts, cursor);
 		if (location < 0 || location >= MAX_FRAGMENT_OUTPUTS) {
 			return;
 		}

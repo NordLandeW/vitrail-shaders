@@ -94,7 +94,7 @@ named AuditPlayer. The integrated server executes the commands. Set the game
 to quick-play the copied single-player save, then use the private-desktop
 launcher above. Each capture requires a new output directory.
 
-Use `-Dfixture.scene=static`, `cross`, `block`, `control`, `turn`, `waterline`, `sign`,
+Use `-Dfixture.scene=static`, `cross`, `block`, `control`, `turn`, `waterline`, `sign`, `beacon`,
 `resize` or `reload`. The animation repeats every 96 captured renders. `fixture.count`
 defaults to 240, and `fixture.ground` defaults to the pool platform at y=100.
 For the underwater path, add `gamemode spectator AuditPlayer` after building
@@ -124,16 +124,26 @@ and options for both renderers.
 | Tessellation | `tess.zip` and `tess-no-geometry.zip` | Use the static camera. Run both packs to exercise each evaluation output path. |
 | Animated PBR | `pbr.zip` | Append [pbr.commands](../tools/temporal-fixture/features/pbr.commands) to the setup file and enable the generated `materials.zip` resource pack. Start with the wall saved in the world. Set Sodium's `animate_only_visible_textures` to false on both renderers. Use the static camera. For a separate reload run use `-Dfixture.scene=reload -Dfixture.count=144`. |
 | Signs | iterationRP Alpha 0.8.22 and Complementary Unbound r5.9.3 | Append [sign.commands](../tools/temporal-fixture/features/sign.commands) and use `-Dfixture.scene=sign`. The camera circles the signs and pauses facing each side. |
+| Beacons | `beacon.zip`, `beacon-fallback.zip` and iterationRP Alpha 0.8.22 | Append [beacon.commands](../tools/temporal-fixture/features/beacon.commands) to create the iron bases, white beam and red glass. Save the prepared world and copy it for both renderers. Use `-Dfixture.scene=beacon` for the level-to-sky camera sweep. |
 
 After capturing on both renderers, run the checker with Python, NumPy and Pillow.
-Its first argument selects `shadow`, `tess`, `pbr`, `pbr-reload` or `sign`. Use
+Use
 `tess` for both tessellation packs and `sign` for both real shader packs. The
 reload checker verifies a complete material cycle on each side of the reload
 and reports how many renders elapsed before the wall reappeared.
 
 ```console
 python tools/compare_feature_frames.py sign iris/capture vitrail/capture
+python tools/compare_feature_frames.py beacon iris-probe/capture vitrail-probe/capture
+python tools/compare_feature_frames.py beacon-itrp iris-itrp/capture vitrail-itrp/capture --beam-mask iris-probe/capture
 ```
+
+The beacon diagnostic marks fullbright pixels at the block entity render stage.
+Its deferred pass changes the core marker in colortex4. The halo writes a second
+marker to the published target afterwards. Run the same comparison on the
+fallback pack, which supplies only `gbuffers_textured` for the beam. The iterationRP
+comparison uses the diagnostic Iris silhouette to locate both beams and measures
+their positions and contrast against adjacent sky at each camera pose.
 
 Capture starts after 120 renders and seven seconds of warmup. The nine
 `poses.csv` fields are render ID, eye X/Y/Z, monotonic nanoseconds, yaw, pitch,

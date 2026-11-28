@@ -116,7 +116,7 @@ final class EntityProgram extends FamilyProgram {
 			return Set.of();
 		}
 
-		if (element.movingBlock()) {
+		if (EntityMesh.extendedBlock(element.pipeline())) {
 			return MovingBlockVertex.ANSWERED;
 		}
 

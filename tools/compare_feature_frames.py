@@ -153,19 +153,106 @@ def sign(sets):
             "max_settled_ink_center_offset_pixels": float(delta[settled_indices[0]].max())}
 
 
+def beacon_poses(sequences):
+    routes = []
+    for sequence in sequences:
+        poses = np.loadtxt(sequence[0][1].parent / "poses.csv", delimiter=",")
+        require(np.array_equal(poses[:, 0], [i for i, _ in sequence]), "missing beacon camera poses")
+        routes.append(poses[:, [1, 2, 3, 5, 6, 7, 8]])
+    require(all(np.allclose(route, routes[0], rtol=0, atol=.0001) for route in routes[1:]),
+            "beacon camera paths differ")
+    require(poses[:, 6].min() == -57 and poses[:, 6].max() == -5, "missing upward or level view")
+
+
+def beam_markers(image):
+    # Green records BLOCK_ENTITIES and blue the fullbright lightmap coordinate.
+    red, green, blue = image.transpose(2, 0, 1)
+    stage = (green == 104) & (blue == 255)
+    return [stage & (np.abs(red.astype(np.int16) - value) <= 1) for value in (127, 64)]
+
+
+def dilate_two_pixels(mask):
+    padded = np.pad(mask, 2)
+    height, width = mask.shape
+    return np.logical_or.reduce([padded[y:y+height, x:x+width] for y in range(5) for x in range(5)])
+
+
+def beacon(sets):
+    beacon_poses(sets)
+    overlap = {"core": 1., "halo": 1.}
+    for pair in zip(*sets, strict=True):
+        # The upper part of this camera route contains the beams above the terrain.
+        masks = [beam_markers(pixels(path)[:198]) for _, path in pair]
+        for name, reference, actual in zip(overlap, *masks, strict=True):
+            for source, target in ((reference, actual), (actual, reference)):
+                require(source.sum() >= 40, f"missing beacon {name} in {pair}")
+                # The independently ticking clients can rotate the beam between samples.
+                fraction = float(dilate_two_pixels(target)[source].mean())
+                require(fraction >= .95, f"{name} failed to follow the Iris silhouette in {pair}")
+                overlap[name] = min(overlap[name], fraction)
+    return {"min_bidirectional_overlap_within_two_pixels": overlap}
+
+
+def beam_signal(image, y, x):
+    strip = image[y, x-10:x+11].astype(np.int16)
+    chroma = strip[:, 0] - strip[:, 2]
+    sky = np.median(chroma[:4]), np.median(chroma[-4:])
+    local = chroma[6:15] - np.mean(sky)
+    strength = float(local.max())
+    weights = np.maximum(local - .2 * strength, 0)
+    center = float(np.average(np.arange(-4, 5), weights=weights)) if weights.any() else 0.
+    return strength, center, sky
+
+
+def beacon_itrp(sets, marker):
+    beacon_poses([*sets, marker])
+    measurements = {"red": [], "white": []}
+    for (_, reference), (_, actual), (_, marked) in zip(*sets, marker, strict=True):
+        images = pixels(reference), pixels(actual)
+        core, halo = beam_markers(pixels(marked))
+        ink = core | halo
+        rows = {name: [] for name in measurements}
+        for y in range(12, 210, 5):
+            x = np.flatnonzero(ink[y])
+            groups = np.split(x, np.flatnonzero(np.diff(x) > 3) + 1)
+            if len(groups) != 2 or groups[1][0] - groups[0][-1] < 20:
+                continue
+            for (name, samples), group in zip(rows.items(), groups, strict=True):
+                center = int(np.round((group[0] + group[-1]) / 2))
+                if len(group) > 12 or not 10 <= center < images[0].shape[1] - 10:
+                    continue
+                expected, ref_center, sky = beam_signal(images[0], y, center)
+                # Select against Iris alone. Exclude cloud edges and terrain before comparing.
+                if abs(sky[0] - sky[1]) > 12 or max(sky) > -15 or expected < (28 if name == "red" else 18):
+                    continue
+                observed, actual_center, _ = beam_signal(images[1], y, center)
+                samples.append((observed / expected, abs(actual_center - ref_center)))
+        for name, samples in rows.items():
+            require(len(samples) >= 4, f"insufficient Iris sky samples for the {name} beam in {reference}")
+            contrast, offset = np.median(samples, axis=0)
+            require(contrast >= .25 and offset <= 1.5, f"{name} beam missing or displaced in {actual}")
+            measurements[name].append((contrast, offset))
+    return {name: {"median_contrast_relative_to_iris": float(np.median(values, axis=0)[0]),
+                   "max_frame_median_center_offset_pixels": float(np.max(values, axis=0)[1])}
+            for name, values in measurements.items()}
+
+
 def main():
-    checks = {"shadow": shadow, "tess": tessellation, "pbr": pbr, "sign": sign}
+    checks = {"shadow": shadow, "tess": tessellation, "pbr": pbr, "sign": sign, "beacon": beacon}
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("feature", choices=[*checks, "pbr-reload"])
+    parser.add_argument("feature", choices=[*checks, "pbr-reload", "beacon-itrp"])
     parser.add_argument("iris", type=Path)
     parser.add_argument("vitrail", type=Path)
+    parser.add_argument("--beam-mask", type=Path, help="Iris beacon diagnostic capture for beacon-itrp")
     args = parser.parse_args()
+    if (args.feature == "beacon-itrp") != (args.beam_mask is not None):
+        parser.error("beacon-itrp requires --beam-mask; other comparisons use the two capture directories")
     if args.feature == "pbr-reload":
         print(json.dumps(pbr_reload([args.iris, args.vitrail])))
         return
     sets = [frames(folder) for folder in (args.iris, args.vitrail)]
     require(len(sets[0]) == len(sets[1]) and len(sets[0]) >= 96, "expected matching captures of at least 96 frames")
-    result = checks[args.feature](sets)
+    result = beacon_itrp(sets, frames(args.beam_mask)) if args.beam_mask else checks[args.feature](sets)
     print(json.dumps({"frames_per_renderer": len(sets[0]), **result}))
 
 

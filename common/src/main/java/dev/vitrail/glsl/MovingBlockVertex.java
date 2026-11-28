@@ -14,7 +14,7 @@ import java.util.stream.Stream;
  * coordinate and the real light map in {@code UV2}. Iris widens that format for them to its terrain
  * vertex ({@code mixin/vertices/MixinBufferBuilder.iris$extendFormat}, {@code IrisVertexFormats.TERRAIN})
  * and fills what it added, and so does this engine: {@code EntityMesh} builds the wider format and
- * binds it for those three pipelines, and {@code BufferBuilderMixin} fills it polygon by polygon.
+ * binds it for moving blocks and beacon beams, and {@code BufferBuilderMixin} fills it polygon by polygon.
  * <p>
  * <strong>What each added name is, read off Iris.</strong> The normal is the quad's own face normal
  * written over the one the game gave its nominal face, and the tangent is measured against it
@@ -59,12 +59,13 @@ public final class MovingBlockVertex {
 	}
 
 	/**
-	 * The head of a moving-block vertex stage.
+	 * The vertex inputs shared by moving blocks and beacon beams.
 	 *
 	 * @param used        every fixed-function or synthesized name the rewritten body mentions
 	 * @param synthesized vertex inputs the pack declared for itself and the translator lifted
+	 * @param fullbright whether the beam supplies full light in both legacy coordinate sets
 	 */
-	public static List<String> prologue(Set<String> used, Map<String, String> synthesized) {
+	public static List<String> prologue(Set<String> used, Map<String, String> synthesized, boolean fullbright) {
 		List<String> lines = new ArrayList<>();
 
 		for (String attribute : ATTRIBUTES) {
@@ -74,10 +75,9 @@ public final class MovingBlockVertex {
 		lines.add("#define of_Vertex vec4(Position, 1.0)");
 		lines.add("#define of_Color Color");
 		lines.add("#define of_MultiTexCoord0 vec4(UV0, 0.0, 1.0)");
-		// Not full light: Iris keys this draw on the light map (ShaderKey.java:50), and the element
-		// carries the block's own.
-		lines.add("#define of_MultiTexCoord1 vec4(UV2, 0.0, 1.0)");
-		lines.add("#define of_MultiTexCoord2 vec4(UV2, 0.0, 1.0)");
+		String light = fullbright ? EntityVertex.FULL_LIGHT : "vec4(UV2, 0.0, 1.0)";
+		lines.add("#define of_MultiTexCoord1 " + light);
+		lines.add("#define of_MultiTexCoord2 " + light);
 		lines.addAll(VertexPrologue.blankTexCoords());
 		lines.add("#define of_Normal " + NORMAL + ".xyz");
 

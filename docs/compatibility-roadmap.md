@@ -33,6 +33,24 @@ the landmarks on Vitrail and Iris. Travel and resource reload introduce gaps
 in recorded world renders, so their transition pairs were excluded from water
 change measurements.
 
+### Beacon beams
+
+The old Fabric build drew a dark line away from the beacon. Both 26.2 and 26.3
+now draw the white and red-glass beams from their bases throughout a 96-frame
+camera sweep with the saved iterationRP options and SPBR. At 2562 by 1442 on
+26.3, the largest per-frame median centre difference from Iris was 0.43 pixels
+for red and 0.56 pixels for white. The surrounding sky was brighter on Vitrail.
+The median red-minus-blue contrast against adjacent sky measured 86% and 78%
+of Iris for the two respective beams.
+
+A diagnostic pack tested both the dedicated beam program and its textured
+fallback. With the same saved world on both renderers, both the opaque core
+and the blended halo appeared on every frame. On 26.3 a separate 480-frame run
+removed and replaced the white beacon while the red one remained visible. Some
+26.3 diagnostic runs that constructed the whole scene during world startup
+recorded no beam draw. The cause of that startup discrepancy is unresolved.
+[Reproducing the beacon comparison](temporal-tests.md)
+
 ## Complementary Unbound r5.9.3
 
 The saved preset enables world-space reflections, colored lighting at 512,

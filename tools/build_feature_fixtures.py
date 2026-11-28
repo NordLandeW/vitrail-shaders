@@ -13,18 +13,24 @@ FEATURES = Path(__file__).resolve().parent / "temporal-fixture" / "features"
 
 
 def shader_pack(feature, destination, geometry=True):
+    folder = FEATURES / ("beacon" if feature == "beacon-fallback" else feature)
     with ZipFile(destination, "w", ZIP_DEFLATED) as archive:
-        for source in sorted((FEATURES / feature).iterdir()):
+        for source in sorted(folder.iterdir()):
+            name = source.name
+            if feature == "beacon-fallback":
+                name = name.replace("gbuffers_beaconbeam", "gbuffers_textured")
             if not geometry and source.suffix == ".gsh":
                 continue
             if not geometry and feature == "tess" and source.suffix == ".fsh":
                 archive.writestr("shaders/" + source.name, source.read_text().replace("generated", "evaluated"))
             else:
-                archive.write(source, "shaders/" + source.name)
+                archive.write(source, "shaders/" + name)
         archive.write(FEATURES / "fullscreen.vsh", "shaders/final.vsh")
         if feature == "shadow":
             for name in ("shadowcomp", "shadowcomp1"):
                 archive.write(FEATURES / "fullscreen.vsh", f"shaders/{name}.vsh")
+        elif folder.name == "beacon":
+            archive.write(FEATURES / "fullscreen.vsh", "shaders/deferred.vsh")
         else:
             archive.write(FEATURES / "present.fsh", "shaders/final.fsh")
 
@@ -58,7 +64,7 @@ def main():
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    for name in ("shadow", "tess", "pbr"):
+    for name in ("shadow", "tess", "pbr", "beacon", "beacon-fallback"):
         shader_pack(name, args.output / f"{name}.zip")
     shader_pack("tess", args.output / "tess-no-geometry.zip", geometry=False)
     material_pack(args.output / "materials.zip")

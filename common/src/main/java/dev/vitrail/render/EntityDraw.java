@@ -111,17 +111,8 @@ import java.util.stream.Stream;
  * left over is an ORDER, and it is a documented divergence from Iris rather than a detail:
  * {@link FeatureLayer} carries it, with what Iris does instead and what it costs the image.
  * <p>
- * <strong>What is still the game's inside this window</strong>, and therefore still goes to that
- * layer, is the beacon beam and the lightning. What each wants is a ROW rather than a decoder: the
- * contract that reads the beam's mesh is already here, the block format the door reads for the
- * crumbling, and so is the one that reads the bolt's, the two elements it reads for a text
- * display's background. The text of a name plate or a sign was among them until the eight text
- * pipelines took rows in the table below. The shadow map is a family of its own and is NOT in
- * either window, a pass of its own that neither bracket reaches.
- * <p>
- * <strong>The eyes are not among them</strong>: they alone of the four bind
- * {@code DefaultVertexFormat.ENTITY}, so they come in by this door with a table of their own,
- * {@link #FIXED}, which says why it is not the mob table.
+ * The beacon core and halo use the pack's beacon program. Lightning still uses the game's
+ * shader. The shadow map has its own dispatch table and render window.
  * <p>
  * <strong>An enchantment's glint comes in by this same door and is alone in it</strong>, in two ways
  * that are one: it is one of the two pieces served here that are not drawn from an entity mesh, the
@@ -320,7 +311,11 @@ public final class EntityDraw extends FamilyDraw {
 			return this.pipeline == RenderPipelines.CRUMBLING;
 		}
 
-		/** Whether this piece is a falling block or a block carried by a piston. */
+		/** Whether this piece is the beacon core or its blended halo. */
+		boolean beaconBeam() {
+			return EntityMesh.beaconBeam(this.pipeline);
+		}
+
 		boolean movingBlock() {
 			return EntityMesh.movingBlock(this.pipeline);
 		}
@@ -396,7 +391,7 @@ public final class EntityDraw extends FamilyDraw {
 				return glyph;
 			}
 
-			if (movingBlock()) {
+			if (EntityMesh.extendedBlock(this.pipeline)) {
 				return EntityMesh.movingBlockFormat();
 			}
 
@@ -439,6 +434,9 @@ public final class EntityDraw extends FamilyDraw {
 				return VertexInputs.CRUMBLING;
 			}
 
+			if (beaconBeam()) {
+				return VertexInputs.BEACON_BEAM;
+			}
 			if (movingBlock()) {
 				return VertexInputs.MOVING_BLOCK;
 			}
@@ -464,6 +462,9 @@ public final class EntityDraw extends FamilyDraw {
 				return "glint";
 			}
 
+			if (beaconBeam()) {
+				return "beacon beam";
+			}
 			if (crumbling()) {
 				return "block breaking";
 			}
@@ -532,7 +533,7 @@ public final class EntityDraw extends FamilyDraw {
 				return false;
 			}
 
-			if (hand() || glint() || crumbling() || text()) {
+			if (hand() || glint() || crumbling() || text() || beaconBeam()) {
 				return this.afterDeferred;
 			}
 
@@ -687,6 +688,8 @@ public final class EntityDraw extends FamilyDraw {
 	 * {@code shaderpack/loading/ProgramId.java:33}.
 	 */
 	private static final String DAMAGED_BLOCK = "gbuffers_damagedblock";
+
+	private static final String BEACON_BEAM = "gbuffers_beaconbeam";
 
 	/**
 	 * What Iris asks for a lines draw, {@code ProgramId.Line}, whose fallback is {@code
@@ -1241,6 +1244,10 @@ public final class EntityDraw extends FamilyDraw {
 				// compiled module nothing selects.
 				.filter(mob -> mob.pipeline() != RenderPipelines.ENTITY_SHADOW && !mob.lines())
 				.map(mob -> {
+					if (mob.beaconBeam()) {
+						return new Element(mob.pipeline(), "shadow_" + mob.element(), SHADOW_ENTITIES,
+								AlphaTest.OFF, RenderStage.ENTITIES, false);
+					}
 					if (!mob.movingBlock()) {
 						return new Element(mob.pipeline(), "shadow_" + mob.element(), SHADOW_ENTITIES,
 							mob.text() ? AlphaTest.NON_ZERO : CUTOUT, RenderStage.ENTITIES, false);
@@ -1503,6 +1510,10 @@ public final class EntityDraw extends FamilyDraw {
 		FIXED.put(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE,
 				new Element(RenderPipelines.ENTITY_TRANSLUCENT_EMISSIVE, "eyes_emissive", SPIDER_EYES,
 						CUTOUT, RenderStage.NONE, false, true));
+		FIXED.put(RenderPipelines.BEACON_BEAM_OPAQUE, new Element(RenderPipelines.BEACON_BEAM_OPAQUE,
+				"beacon_core", BEACON_BEAM, AlphaTest.OFF, RenderStage.BLOCK_ENTITIES, false));
+		FIXED.put(RenderPipelines.BEACON_BEAM_TRANSLUCENT, new Element(RenderPipelines.BEACON_BEAM_TRANSLUCENT,
+				"beacon_halo", BEACON_BEAM, AlphaTest.OFF, RenderStage.BLOCK_ENTITIES, true));
 		// MovingBlockFeatureRenderer uses these three pipelines for falling blocks and blocks carried
 		// by pistons. Iris assigns them directly rather than consulting the entity, block-entity or
 		// hand phase (IrisPipelines.java:25-30), so they belong in this fixed table too.
@@ -2282,15 +2293,7 @@ public final class EntityDraw extends FamilyDraw {
 			return;
 		}
 
-		// The deliberate one is named apart from the rest, because reporting a parity choice as a
-		// fault is how a reader is sent hunting something that is working. The walk also submits
-		// the beacon beams and the bolts, which no shadow table anywhere has a row for, and those
-		// are the same silence the camera's table gives them. The name plates and the texts are no
-		// longer among them, the shadow table having a row for each. A mob's ground oval is not
-		// among what reaches here either: EntityRenderDispatcherMixin keeps it off the mob while the
-		// map is drawn.
-		//
-		// It is nearly a match rather than the gap it first reads as.
+		// A mob's ground shadow is suppressed upstream while a shadow map is active.
 		// Iris carries a shadow row for the glint (pipeline/IrisPipelines.java:111) and then cancels
 		// the foil while the map is filled (mixin/ItemStackMixin.java:14-17, whose comment is that a
 		// glint is not visible in a shadow anyway). That cancel is on ItemStack.hasFoil, and it
@@ -2433,7 +2436,8 @@ public final class EntityDraw extends FamilyDraw {
 			// And the lines apart from the eyes, on the same argument one step further: the line
 			// program walks its own chain too, and a place that could not answer for it would
 			// otherwise take the eyes and the moving blocks back to the game with the outline.
-			groups.add(eyes.stream().filter(element -> !element.lines()).toList());
+			groups.add(eyes.stream().filter(element -> !element.lines() && !element.beaconBeam()).toList());
+			groups.add(eyes.stream().filter(Element::beaconBeam).toList());
 			groups.add(eyes.stream().filter(Element::lines).toList());
 
 			// A group of its own for each crack piece, on the glint's argument below: a crack is
@@ -2529,22 +2533,12 @@ public final class EntityDraw extends FamilyDraw {
 	 * light map. It is also the family whose layout has already moved once, 26.1 having drawn every
 	 * text pipeline from one {@code POSITION_COLOR_TEX_LIGHTMAP}, which is what Iris still keys on.
 	 * <p>
-	 * <strong>The lightning and the beacon beam are not served and this gate is not the reason
-	 * why</strong>, which is worth separating. A contract that reads either mesh is already here:
-	 * the beam binds {@code DefaultVertexFormat.BLOCK}, which {@link VertexInputs#CRUMBLING} reads,
-	 * and the lightning and the dragon rays bind {@code POSITION_COLOR}, which
-	 * {@link VertexInputs#GLYPH} reads for a text display's background. What each still wants is a
-	 * ROW, and neither row is another family's under a new name: Iris gives the beam
-	 * {@code ProgramId.BeaconBeam} with no alpha test and its fog per fragment
-	 * ({@code pipeline/programs/ShaderKey.java:70}), where the crumbling is {@code DamagedBlock} at
-	 * a tenth with the fog off, and the lightning {@code ProgramId.Lightning} drawn at full light
-	 * ({@code :55}). Written without its format tabulated, either row would claim the entity mesh,
-	 * which {@link Element#format} answers for any pipeline no table names, and this gate would
-	 * catch it.
+	 * The beacon uses the widened block format in both camera and shadow draws. The loader can
+	 * prepare these programs before the render thread has switched the game's vertex bindings.
 	 */
 	private static boolean decodable(Element element) {
 		VertexFormat format = element.pipeline().getVertexFormatBinding(0);
-		if (element.format().equals(format)) {
+		if (element.format().equals(EntityMesh.carrying() ? format : EntityMesh.extendedBinding(element.pipeline(), format))) {
 			return true;
 		}
 

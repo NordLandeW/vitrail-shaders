@@ -1,15 +1,18 @@
 package dev.vitrail.glsl;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import dev.vitrail.pack.model.AlphaTest;
 import dev.vitrail.pack.model.ProgramStage;
 import dev.vitrail.pack.source.OpenedPack;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -19,6 +22,30 @@ class PackDirectivesTest {
 
 	@TempDir
 	Path pack;
+
+	@Test
+	void givesASingleBeaconOutputACoverageAttachment() throws IOException {
+		Path shaders = Files.createDirectory(this.pack.resolve("shaders"));
+		Files.writeString(shaders.resolve("gbuffers_beaconbeam.vsh"), """
+				#version 430 compatibility
+				void main() { gl_Position = ftransform(); }
+				""");
+		Files.writeString(shaders.resolve("gbuffers_beaconbeam.fsh"), """
+				#version 430 compatibility
+				/* RENDERTARGETS: 4 */
+				out vec4 marker;
+				void paint(out vec4 value) { value = vec4(1.0); }
+				void main() { paint(marker); }
+				""");
+		try (OpenedPack opened = OpenedPack.open(this.pack, Map.of(), "")) {
+			var element = new PackProgram.GeometryElement("core", "gbuffers_beaconbeam",
+					AlphaTest.OFF, VertexInputs.BEACON_BEAM, true);
+			var program = PackProgram.loadGeometry(opened, "", List.of(element)).get("core");
+			var shader = program.program().stages().get(ProgramStage.FRAGMENT);
+			assertEquals(1, shader.notes().fragmentOutputs());
+			assertEquals(1, shader.notes().coverage());
+		}
+	}
 
 	@Test
 	void usesTheDefinitionsVisibleAtEachDirective() throws IOException {

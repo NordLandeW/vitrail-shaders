@@ -219,6 +219,9 @@ public final class ChainPlan {
 					// a block, which is a per frame answer no per place map may carry.
 					new NamedProgram("gbuffers_damagedblock", false, NOT_EVERYWHERE),
 					new NamedProgram("gbuffers_damagedblock", true, NOT_EVERYWHERE),
+					// The core writes before deferred and the blended halo uses the published targets afterwards.
+					new NamedProgram("gbuffers_beaconbeam", false, NOT_EVERYWHERE),
+					new NamedProgram("gbuffers_beaconbeam", true, NOT_EVERYWHERE),
 					// The game's lines, the block outline first among them, drawn among the
 					// translucent features beside the overlay and on the same side of the stage.
 					// The same entry the overlay owed: without it the line program resolved to no

@@ -1,0 +1,7 @@
+gamemode spectator AuditPlayer
+fill 9 279 8 11 279 10 minecraft:iron_block
+setblock 10 280 9 minecraft:beacon
+fill 19 279 8 21 279 10 minecraft:iron_block
+setblock 20 280 9 minecraft:beacon
+setblock 20 283 9 minecraft:red_stained_glass
+fill 13 280 3 13 282 3 minecraft:smooth_stone

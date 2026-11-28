@@ -383,11 +383,7 @@ share a format: its eight pipelines bind four of the game's between them, a glyp
 carrying a light map, a glyph read through a wall carrying none, and a text display's box carrying no
 texture coordinate at all.
 
-Two families in this window stay the game's, and are carried in flat by the full-screen layer: the
-beacon beam and the lightning. The lightning binds a mesh this door cannot decode. The beam binds
-the block format, which the door now reads, and what it still wants is a row of its own: the
-reference gives it another program, no alpha test and its fog per fragment, so it is not the cracks'
-row under another name.
+Both beacon pipelines use `gbuffers_beaconbeam` with full light and the block entity render stage. The core precedes deferred shading. The halo keeps the game's blend and depth-write settings and follows deferred shading. During the shadow pass both resolve `shadow_entities`. The pack can supply `gbuffers_textured` as the camera fallback. Lightning still uses the game's shader.
 
 That is not taken on trust either. Every piece states the format it claims, and the
 claim is compared against what the pipeline really binds before the pack is read for it, because the

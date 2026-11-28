@@ -3,6 +3,8 @@ package dev.vitrail.fixture;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.entity.BeaconBlockEntity;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -77,6 +79,10 @@ public final class FrameCapture {
 		if (!ready || (captured == 0 && game.gui.screen() != null)) {
 			return;
 		}
+		if (start == 0 && SCENE.equals("beacon") && !beaconsActive(game)) {
+			pose(game, 0);
+			return;
+		}
 		if (start == 0) {
 			start = System.nanoTime();
 		}
@@ -137,6 +143,15 @@ public final class FrameCapture {
 		}
 	}
 
+	private static boolean beaconsActive(Minecraft game) {
+		int y = (int) GROUND;
+		return game.level != null
+				&& game.level.getBlockEntity(new BlockPos(10, y, 9)) instanceof BeaconBlockEntity white
+				&& !white.getBeamSections().isEmpty()
+				&& game.level.getBlockEntity(new BlockPos(20, y, 9)) instanceof BeaconBlockEntity red
+				&& red.getBeamSections().size() >= 2;
+	}
+
 	private static void pose(Minecraft game, int rendered) {
 		int step = rendered % 96;
 		double t = step < 24 ? 0 : step < 40 ? (step - 23) / 16.0
@@ -156,6 +171,8 @@ public final class FrameCapture {
 				game.player.snapTo(15.5 + 2.2 * Math.sin(angle), GROUND, 0.5 - 2.2 * Math.cos(angle),
 						(float) Math.toDegrees(angle), 19);
 			}
+			case "beacon" -> game.player.snapTo(15.5 + 2.0 * t, GROUND, -4.5,
+					(float) (8.0 - 16.0 * t), (float) (-5.0 - 52.0 * t));
 			case "turn" -> game.player.snapTo(15.75, GROUND, -4.5, (float) (65 * t), 9);
 			case "waterline" -> game.player.snapTo(15.75, GROUND - 1.0 - 1.4 * t, 10.5, 0, 5);
 			case "reload" -> {

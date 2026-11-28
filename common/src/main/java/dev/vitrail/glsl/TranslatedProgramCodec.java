@@ -34,7 +34,7 @@ import java.util.Set;
 final class TranslatedProgramCodec {
 
 	/** Bumped when the layout or translation rules change. It is part of the key, so old blobs go unread. */
-	static final String FORMAT = "vitrail-translation-9";
+	static final String FORMAT = "vitrail-translation-10";
 
 	private TranslatedProgramCodec() {
 	}

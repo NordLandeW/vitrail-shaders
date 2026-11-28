@@ -509,11 +509,11 @@ public final class GraphicsApi {
 
 	/**
 	 * Whether a pipeline declares the game's entity format, read off the field rather than the
-	 * getter, which {@code RenderPipelineMixin} rewrites while the entity mesh carries. The three
-	 * pipelines a moving block is drawn with count as well.
+	 * getter, which {@code RenderPipelineMixin} rewrites while the entity mesh carries. Moving
+	 * blocks and beacon beams also change vertex stride with this binding.
 	 */
 	private static boolean declaresGameEntity(RenderPipeline pipeline) {
-		if (EntityMesh.movingBlock(pipeline)) {
+		if (EntityMesh.extendedBlock(pipeline)) {
 			return true;
 		}
 
