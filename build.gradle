@@ -74,39 +74,11 @@ if (development) {
 // metadata it expands and in the name of the jar it writes.
 ext.effectiveVersion = effectiveVersion
 
-// The commit a development build was made from, which is the one thing that tells two of them
-// apart. The number above cannot: every build between two releases declares the same one, and the
-// two disk caches name their editions after it, so a jar built today is served the units a jar
-// built last week wrote. A translator fixed without the number moving is then invisible on screen,
-// with nothing anywhere saying why.
-//
-// It stays out of the version. The version is what a player reads, what names a jar and what two
-// loaders parse, and a hash there is noise to all three. It travels as a resource the common
-// module writes instead, and the road is the branch's: read from git here, committed nowhere,
-// because the answer depends on which commit is checked out and a committed one would be wrong at
-// the next.
-//
-// A release build leaves it empty, and that is what leaves a player's caches exactly as they are:
-// they are worth keeping across every jar of one version, since nothing but a release changes what
-// those jars compile.
-def buildIdentity = ""
-
-if (development) {
-	def head = gitSaid("git", "rev-parse", "--short", "HEAD")
-
-	if (head != null && !head.isEmpty()) {
-		// A jar built over an edited tree is described by no commit, so it says so. Two such jars
-		// off one commit still share the name, which is the one case left where a build can read
-		// another's units. An unanswered question counts as edited for the same reason a silence
-		// counts against: what must not happen is a folder claiming a commit it does not hold.
-		def edits = gitSaid("git", "status", "--porcelain")
-
-		buildIdentity = edits == null || !edits.isEmpty() ? head + ".dirty" : head
-	}
-}
-
-// Read by the common module, which is where the caches that need it live.
-ext.buildIdentity = buildIdentity
+// Published tags keep the release cache edition. Other builds fingerprint their actual inputs,
+// including uncommitted and untracked sources and builds made from an unpacked source tree.
+def releaseTag = "v" + project.mod_version
+ext.taggedRelease = !development && gitSaid("git", "tag", "--points-at", "HEAD")?.readLines()?.contains(releaseTag)
+		&& gitSaid("git", "status", "--porcelain") == ""
 
 subprojects {
 	apply plugin: "java"

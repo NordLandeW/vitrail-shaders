@@ -24,6 +24,7 @@ what the next one holds.
 - The settings screen keeps pending edits when saving fails and remembers keyboard slider changes.
   A failed import can be retried with the same file name. Older selections containing an equals
   sign are read correctly.
+- Local builds recompile shaders when the translator changes, even if the mod version stays the same.
 
 ## 0.13.0-beta
 

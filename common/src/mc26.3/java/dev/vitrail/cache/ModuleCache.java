@@ -57,7 +57,7 @@ import java.util.stream.Stream;
  * <p>
  * <strong>The key IS the input, hashed</strong>, and nothing else: the exact text handed to the
  * compiler, the stage it is compiled for, and everything that decides what that text turns into,
- * which is the mod's version and, on a development build, the commit behind it, the game's, the
+ * which is the mod's version and, on a development build, its source fingerprint, the game's, the
  * loader with its own version, and the LWJGL build whose bundled shaderc and SPIRV-Cross do the
  * work. Nothing is keyed on a pack name, a file path or the debug name the module carries, so
  * there is no invalidation to get wrong and none is written. An edited shader, a moved pack
@@ -95,10 +95,10 @@ import java.util.stream.Stream;
  * <p>
  * <strong>The disk is bounded</strong>, at half a gigabyte by default, and bounded per edition:
  * the files sit under a directory named for the mod and game versions, and for a development
- * build the commit as well, and a directory named for another edition is deleted when this one
+ * build the fingerprint as well, and a directory named for another edition is deleted when this one
  * opens. Without that an update would fill a fresh set of keys on top of the set it had just made
  * unreachable, and two packs plus one update would go over the ceiling with nothing in the way. A
- * build carrying a commit keeps one neighbour and so holds two of those ceilings rather than one,
+ * build carrying a fingerprint keeps one neighbour and so holds two of those ceilings rather than one,
  * and {@link #dropOtherEditions} says which neighbour and why. The Sodium slider writes the number,
  * and a store already over it is swept at once. Past the ceiling the units nothing has asked for
  * lately go first, down to three quarters of it so that the sweep is not paid again at the very
@@ -109,10 +109,10 @@ import java.util.stream.Stream;
  * blob unreachable without moving the folder, and what those blobs then cost is space until a
  * sweep collects them. Naming the folder after all five would sweep the whole store on a loader
  * bump, which is the same space spent on the same day for no reading. What the folder does carry
- * beyond the two versions is the commit, and only on a development build: without it, two builds
+ * beyond the two versions is the source fingerprint, for local builds: without it, two builds
  * declaring one version would share the folder AND the keys, which is every build made between
  * two releases, and a translator changed since yesterday would be served yesterday's modules with
- * nothing saying so. A release build carries no commit, because a player's store is worth keeping
+ * nothing saying so. A clean release tag carries no fingerprint, because a player's store is worth keeping
  * across every jar of one version and nothing but a release changes what those jars compile.
  * <p>
  * {@code -Dvitrail.moduleCache=false} turns the whole thing off, and the line is still printed, so
@@ -172,7 +172,7 @@ public final class ModuleCache {
 	private static final String FOLDER = "modules";
 
 	/**
-	 * What {@link Vitrail#cacheEdition()} puts between the family and the commit, and what a
+	 * What {@link Vitrail#cacheEdition()} puts between the family and the fingerprint, and what a
 	 * neighbour of this family is therefore matched on.
 	 */
 	private static final String EDITION_SEPARATOR = "+";
@@ -330,7 +330,7 @@ public final class ModuleCache {
 		feed(digest, FORMAT);
 		feed(digest, Vitrail.cacheVersion());
 
-		// The commit, on a development build and only there. The folder already keeps two such
+		// The source fingerprint identifies a local build. The folder already keeps two such
 		// builds apart, and this is the same claim made where the class makes every other one: the
 		// key IS the input, and on a development build the version alone does not name the
 		// translator that produced the text. A release feeds nothing extra, which is what leaves
@@ -657,7 +657,7 @@ public final class ModuleCache {
 	 * Deletes what another edition left, because not one of its keys can be asked for by this build
 	 * and the ceiling has to be about the blobs that are still reachable.
 	 * <p>
-	 * <strong>A build carrying a commit spares one of them</strong>, the edition of its own family
+	 * <strong>A build carrying a fingerprint spares one of them</strong>, the edition of its own family
 	 * used most recently. Two builds of one version are two editions, and a developer moving between
 	 * them would otherwise have each of them empty the other's folder on the way in, which is every
 	 * pack compiled from cold at every swap and exactly what an edition exists to prevent. One is
@@ -666,8 +666,7 @@ public final class ModuleCache {
 	 * after it.
 	 * <p>
 	 * A build whose edition IS the family spares none, so a player's store holds the one edition it
-	 * always held. That is every RELEASE, and also a development build git could answer no question
-	 * for, which carries no commit to name a folder of its own with.
+	 * always held. Clean release tags use this edition.
 	 */
 	private static void dropOtherEditions(Path root, Path mine, String family) throws IOException {
 		List<Path> entries;
@@ -713,7 +712,7 @@ public final class ModuleCache {
 
 	/**
 	 * Whether a directory name is an edition of this family: the family entire, or the family and
-	 * then a commit behind the separator {@link Vitrail#cacheEdition()} puts between them.
+	 * then a fingerprint behind the separator {@link Vitrail#cacheEdition()} puts between them.
 	 * <p>
 	 * The separator is what makes this an answer and not a guess. A name beginning with the family
 	 * is not an edition of it: {@code ...+mc26.20} begins with {@code ...+mc26.2} and is another

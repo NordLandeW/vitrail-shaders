@@ -21,7 +21,7 @@ public final class Vitrail {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(MOD_NAME);
 
-	/** Where the build writes the commit, and absent in a jar built from a release version. */
+	/** Source fingerprint written by the build, absent for clean release tags. */
 	private static final String BUILD_STAMP = "/vitrail-build-identity";
 
 	/** Read once, because it is a fact about the jar and cannot change under a running game. */
@@ -45,7 +45,7 @@ public final class Vitrail {
 	 * jar, a log line and a screenshot say which branch made them. A cache edition does not follow
 	 * it there. What a version says in a cache key is a claim about the translator and the
 	 * compiler, and neither of them changes because a branch does. What does change between two
-	 * builds of one version is the commit, and {@link #buildIdentity()} is where that is named, so
+	 * builds of one version is the source fingerprint, and {@link #buildIdentity()} is where that is named, so
 	 * a branch in the folder as well would be a second name for the same build and a longer
 	 * directory holding the same units.
 	 * <p>
@@ -64,25 +64,7 @@ public final class Vitrail {
 		return dot < 0 ? version : version.substring(0, dot);
 	}
 
-	/**
-	 * The commit this jar was built from, for a development build, and empty for a release and for
-	 * anything running outside a jar the build wrote.
-	 * <p>
-	 * Every build made between two releases declares one version number, and both disk caches name
-	 * their edition after that number: with nothing else in the name, a build is served the units
-	 * its predecessor wrote, so a translator changed without the number moving goes unseen on
-	 * screen and the build that happens to carry a new define is the only one that translates
-	 * afresh. This is what separates them, and it is a fact about the build rather than about the
-	 * version, so the build writes it into the jar and commits it nowhere.
-	 * <p>
-	 * A release leaves it empty on purpose. A player's caches are worth keeping across every jar of
-	 * one version, since nothing but a release changes what those jars compile, and a name per jar
-	 * would buy a cold load for nothing. A developer's are worth nothing across two builds.
-	 * <p>
-	 * The short hash, or the short hash and {@code .dirty} when the tree the build read carried
-	 * edits: a jar built over edits is described by no commit. Two of those off one commit still
-	 * share an edition, which is the one case left where a build reads what another wrote.
-	 */
+	/** Identifies the sources used by local builds. Clean release tags use their version alone. */
 	public static String buildIdentity() {
 		return BUILD_IDENTITY;
 	}
@@ -100,7 +82,7 @@ public final class Vitrail {
 
 	/**
 	 * What the two disk caches name their directory after: the family, and for a development build
-	 * the commit it was built from.
+	 * the fingerprint of its build inputs.
 	 * <p>
 	 * One place rather than one per cache, because the two answer the same question and a folder
 	 * that disagreed with the other would be the defect all over again in half the engine.

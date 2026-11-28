@@ -70,16 +70,9 @@ import java.util.zip.InflaterOutputStream;
  * until somebody installs it. {@code -Dvitrail.translationDir=<path>} installs it outside the game,
  * which is how the harness reaches it.
  * <p>
- * <strong>The edition is the version this build declares, and the commit it was built
- * from.</strong> The version alone cannot hold two builds apart: every build made between two
- * releases declares the same one, so a translator changed without the version moving would be
- * served its predecessor's units with nothing saying so. A development build therefore translates
- * into a folder named for its commit, which no other build has written to. A release build does
- * not, and must not: a player's translations are worth keeping across every jar of one version,
- * and nothing but a release changes what those jars translate. {@code Vitrail.cacheEdition} is
- * where the two halves are put together, for this cache and for the module cache at once.
- * <p>
- * A build that carries a commit keeps one neighbour rather than emptying the whole folder, and
+ * A clean release tag uses its mod and game versions as the cache edition. Local builds append
+ * a source fingerprint so a changed translator cannot reuse its predecessor's units. An edition
+ * carrying a fingerprint keeps one neighbour in the same family, as described by
  * {@link #dropOtherEditions} says which and why.
  */
 public final class TranslationCache {
@@ -92,7 +85,7 @@ public final class TranslationCache {
 	private static final String PART_SUFFIX = ".part";
 
 	/**
-	 * What stands between the family and the commit in the name of a directory here. The caller
+	 * What stands between the family and the fingerprint in the name of a directory here. The caller
 	 * joins the two halves with a plus, which {@link #plain} cannot hold in a directory name and
 	 * replaces, so what a neighbour is matched on is the underscore that reaches the disk.
 	 */
@@ -161,7 +154,7 @@ public final class TranslationCache {
 	 * before the first pack is read; a failure here leaves the cache off for the run and the loads
 	 * exactly as long as they were.
 	 *
-	 * @param edition what this build translates into, which carries the commit it was built from
+	 * @param edition what this build translates into, which carries its source fingerprint
 	 *                when there is one to carry and is otherwise the family entire
 	 * @param family  what every edition of this version and this game begins with, which is what
 	 *                decides whether a neighbour is another build of this version or the leavings
@@ -576,14 +569,14 @@ public final class TranslationCache {
 	}
 
 	/**
-	 * Deletes what another edition left, sparing one neighbour when this build has a commit in its
+	 * Deletes what another edition left, sparing one neighbour when this build has a fingerprint in its
 	 * name: the edition of this build's own family used most recently.
 	 * <p>
 	 * Two builds of one version are two editions, and a developer moving between them would
 	 * otherwise have each of them empty the other's folder on the way in, which is every pack
 	 * translated from cold at every swap. One is what a swap needs, and it is what bounds the disk
 	 * at two editions rather than at one per build ever made. A build whose edition IS the family
-	 * spares none, which is every release and also a development build no commit could be read for.
+	 * spares none. Clean release tags use that edition.
 	 */
 	private static void dropOtherEditions(Path root, Path mine, String family) throws IOException {
 		List<Path> entries;
@@ -629,7 +622,7 @@ public final class TranslationCache {
 
 	/**
 	 * Whether a directory name is an edition of this family: the family entire, or the family and
-	 * then a commit behind the separator.
+	 * then a fingerprint behind the separator.
 	 * <p>
 	 * The separator is what makes this an answer and not a guess. A name beginning with the family
 	 * is not an edition of it: {@code ...mc26.20} begins with {@code ...mc26.2} and is another game

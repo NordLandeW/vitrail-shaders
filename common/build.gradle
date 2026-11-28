@@ -87,33 +87,42 @@ tasks.named("processResources", ProcessResources).configure {
 	}
 }
 
-// The commit this jar was built from, for the two disk caches, which cannot tell two development
-// builds of one version apart without it. Written by the build rather than kept in the tree, for
-// the reason the root build gives where the value is read, and it lands here because both caches
-// are this module's and both loader jars take this module's output whole.
-//
-// A release build has no commit to write and the file is then absent, which is the answer
-// Vitrail.buildIdentity reads as a release: its jar carries nothing this task did not exist for.
-def buildIdentity = rootProject.buildIdentity
+// Include loader and version-specific sources because they can change the compiler inputs too.
+def buildInputs = rootProject.fileTree(rootProject.projectDir) {
+	include "*/src/main/**", "*/src/mc*/**", "versions/**", "*.gradle", "*/build.gradle",
+			"gradle.properties", "gradle/**"
+}
+def taggedRelease = rootProject.taggedRelease
+def buildRoot = rootProject.projectDir.toPath()
 def buildIdentityDir = layout.buildDirectory.dir("generated/resources/build-identity")
 
 def writeBuildIdentity = tasks.register("writeBuildIdentity") {
-	description = "Writes the commit a development build was made from into the jar."
-
-	inputs.property("identity", buildIdentity)
+	description = "Writes a source fingerprint for shader cache compatibility."
+	inputs.property("taggedRelease", taggedRelease)
+	inputs.files(buildInputs).withPathSensitivity(PathSensitivity.RELATIVE)
 	outputs.dir(buildIdentityDir)
 
 	doLast {
 		def directory = buildIdentityDir.get().asFile
 		def stamp = new File(directory, "vitrail-build-identity")
-
 		directory.mkdirs()
-
-		if (buildIdentity.isEmpty()) {
-			stamp.delete()
-		} else {
-			stamp.setText(buildIdentity, "UTF-8")
+		if (taggedRelease) {
+			java.nio.file.Files.deleteIfExists(stamp.toPath())
+			return
 		}
+
+		def digest = java.security.MessageDigest.getInstance("SHA-256")
+		def entries = buildInputs.files.collectEntries { file ->
+			[(buildRoot.relativize(file.toPath()).toString().replace(File.separator, "/")): file]
+		}
+		entries.sort().each { path, file ->
+			digest.update(path.getBytes("UTF-8"))
+			digest.update((byte) 0)
+			byte[] contents = file.bytes
+			digest.update(java.nio.ByteBuffer.allocate(8).putLong(contents.length).array())
+			digest.update(contents)
+		}
+		stamp.setText(digest.digest().encodeHex().toString().substring(0, 24), "UTF-8")
 	}
 }
 
