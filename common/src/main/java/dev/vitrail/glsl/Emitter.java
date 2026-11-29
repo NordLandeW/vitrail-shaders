@@ -162,7 +162,7 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 				case CRUMBLING -> lines.addAll(CrumblingVertex.prologue(this.used, this.synthesized));
 				case MOVING_BLOCK, BEACON_BEAM -> lines.addAll(
 						MovingBlockVertex.prologue(this.used, this.synthesized, this.inputs.fullbright()));
-				case GLYPH -> lines.addAll(
+				case GLYPH, GLYPH_WORLD -> lines.addAll(
 						GlyphVertex.prologue(this.bound, this.used, this.synthesized));
 				case LINES -> {
 					lines.addAll(LinesVertex.prologue(this.used, this.synthesized));

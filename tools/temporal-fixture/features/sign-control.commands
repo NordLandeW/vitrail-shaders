@@ -1,0 +1,2 @@
+kill @e[type=minecraft:text_display,tag=fixture_sign_control]
+summon minecraft:text_display 13.5 280.7 0.5 {Tags:["fixture_sign_control"],billboard:"center",text:{text:"CONTROL",color:"aqua",bold:true},background:0,brightness:{block:15,sky:15}}

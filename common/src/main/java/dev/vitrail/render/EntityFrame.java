@@ -49,6 +49,9 @@ public final class EntityFrame {
 	 */
 	public static final int FLAT = pack(1.0F, 0.0F, 0.0F, 1.0F);
 
+	/** A partial or degenerate glyph has no face direction. Use the original camera-facing normal. */
+	public static final int GLYPH_NORMAL = pack(0.0F, 0.0F, 1.0F, 0.0F);
+
 	/** What one signed byte of a normalised component holds, which is the element's own scale. */
 	private static final float RANGE = 127.0F;
 

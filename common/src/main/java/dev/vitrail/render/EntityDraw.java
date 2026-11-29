@@ -392,7 +392,7 @@ public final class EntityDraw extends FamilyDraw {
 
 			VertexFormat glyph = TEXT_FORMATS.get(this.pipeline);
 			if (glyph != null) {
-				return glyph;
+				return glyph == DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR ? EntityMesh.glyphFormat() : glyph;
 			}
 
 			if (EntityMesh.extendedBlock(this.pipeline)) {
@@ -450,7 +450,7 @@ public final class EntityDraw extends FamilyDraw {
 			}
 
 			if (text()) {
-				return VertexInputs.GLYPH;
+				return format() == EntityMesh.glyphFormat() ? VertexInputs.GLYPH_WORLD : VertexInputs.GLYPH;
 			}
 
 			if (FOIL_MATERIALS.containsKey(this.pipeline)) {

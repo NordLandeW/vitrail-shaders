@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from iris_capture import verify_pack_pair
+from iris_capture import verify_iris, verify_pack_pair
 from temporal_frames import frames
 
 
@@ -119,6 +119,15 @@ def pbr_reload(directories):
             "frames_until_wall_returned": missing_wall}
 
 
+def visible_sign_center(path, front):
+    left, right = (302, 338) if front else (311, 329)
+    red, green, blue = pixels(path)[168:193, left:right].astype(np.int16).transpose(2, 0, 1)
+    ink = ((red > green + 18) & (blue > green + 18) & (red > blue * .82)
+           if front else (blue > red + 35) & (blue > green + 26))
+    y, x = np.where(ink)
+    return (float(np.median(x)), float(np.median(y))) if len(x) >= 18 else None
+
+
 def sign(sets):
     centers = []
     routes = []
@@ -136,16 +145,11 @@ def sign(sets):
             yaw = poses[i, 5]
             if 35 < yaw < 145:
                 continue
-            front = yaw <= 35
-            left, right = (302, 338) if front else (311, 329)
-            red, green, blue = pixels(path)[168:193, left:right].astype(np.int16).transpose(2, 0, 1)
-            ink = ((red > green + 18) & (blue > green + 18) & (red > blue * .82)
-                   if front else (blue > red + 35) & (blue > green + 26))
-            y, x = np.where(ink)
-            require(len(x) >= 18, f"missing sign lettering in {path}")
+            center = visible_sign_center(path, yaw <= 35)
+            require(center is not None, f"missing sign lettering in {path}")
             if i % 96 in range(5, 23) or i % 96 in range(45, 62):
                 settled.append(len(glyphs))
-            glyphs.append((float(np.median(x)), float(np.median(y))))
+            glyphs.append(center)
         centers.append(np.array(glyphs))
         settled_indices.append(settled)
     require(np.allclose(routes[0], routes[1], rtol=0, atol=0.0001), "sign camera paths differ")
@@ -155,6 +159,159 @@ def sign(sets):
     return {"compared_front_and_back_frames": len(delta), "max_ink_center_offset_pixels": float(delta.max()),
             "settled_front_and_back_frames": len(settled_indices[0]),
             "max_settled_ink_center_offset_pixels": float(delta[settled_indices[0]].max())}
+
+
+def sign_color(sets):
+    placement = sign(sets)
+    signal = []
+    dark_faces = []
+    plain = []
+    for files in sets:
+        front, back, faces, wood_levels = [], [], [], []
+        for index, (_, path) in enumerate(files):
+            phase = index % 96
+            if phase not in range(5, 23) and phase not in range(45, 62):
+                continue
+            picture = pixels(path).astype(np.int16)
+            if phase >= 45:
+                row = []
+                for left, right in [(308, 332), (353, 377)]:
+                    red, green, blue = picture[168:187, left:right].transpose(2, 0, 1)
+                    row.extend([((blue > red + 35) & (blue > green + 26)).sum(),
+                                np.percentile(np.minimum(blue - red, blue - green), 95)])
+                back.append(row)
+                continue
+            red, green, blue = picture[170:191, 303:338].transpose(2, 0, 1)
+            strength = np.minimum(red - green, blue - green)
+            front.append([((strength > 18) & (red > blue * .82)).sum(), np.percentile(strength, 95)])
+            # Remove each row's wood colour, sampled from the margins on the plain warped sign.
+            wood = picture[170:190, 255:296].mean(axis=2)
+            base = np.median(np.hstack((wood[:, :8], wood[:, -8:])), axis=1)
+            wood_levels.append(np.median(base))
+            faces.append((base[:, None] - wood)[:, 10:-10])
+        fields = ("magenta_pixels", "magenta_p95", "oak_blue_pixels", "oak_blue_p95",
+                  "warped_blue_pixels", "warped_blue_p95")
+        values = [*np.median(front, axis=0), *np.median(back, axis=0)]
+        signal.append(dict(zip(fields, map(float, values))))
+        average = np.mean(faces, axis=0)
+        dark_faces.append(average)
+        # Plain ink darkens with the wood at night. Measure its contrast against the local
+        # exposure and the observed frame-to-frame noise, calculated from the same 18 frames.
+        wood_level = float(np.median(wood_levels))
+        noise = float(np.median(np.std(faces, axis=0)))
+        contrast = float(average.std())
+        require(wood_level > 2 and contrast > max(1, wood_level * .05, noise * 4),
+                f"plain sign contrast {contrast:.2f} lost against wood {wood_level:.2f} or noise {noise:.2f}")
+        plain.append({"wood_level": wood_level, "contrast": contrast, "temporal_noise": noise})
+    for field in signal[0]:
+        iris, vitrail = (row[field] for row in signal)
+        require(iris > 10 and .75 <= vitrail / iris <= 1.33,
+                f"glowing sign {field} differs: Iris {iris:.1f}, Vitrail {vitrail:.1f}")
+    correlation = float(np.corrcoef(dark_faces[0].ravel(), dark_faces[1].ravel())[0, 1])
+    require(correlation >= .85, f"plain sign ink and wood contrast differ ({correlation:.3f})")
+    return {**placement, "glowing_ink": dict(zip(("iris", "vitrail"), signal)),
+            "plain_sign": dict(zip(("iris", "vitrail"), plain)), "plain_sign_correlation": correlation}
+
+
+def sign_inputs(sets):
+    # The probe adds one unused target to Complementary's own terrain and block programs.
+    # Compare its raw material and lightmap markers before tonemapping or TAA changes the colour.
+    recordings = []
+    poses = []
+    front_hold = []
+    for files in sets:
+        route = np.loadtxt(files[0][1].parent / "poses.csv", delimiter=",")
+        require(np.array_equal(route[:, 0], [i for i, _ in files]), "missing sign input camera poses")
+        poses.append(route[:, [1, 2, 3, 5, 6, 7, 8]])
+        counts = []
+        for index, (_, path) in enumerate(files):
+            red, green, blue = pixels(path).transpose(2, 0, 1)
+            normal_text = blue == 191
+            require(not np.any(red[normal_text]), f"the text display inherited the sign ID in {path}")
+            phase = index % 96
+            if phase not in range(5, 23) and phase not in range(45, 62):
+                continue
+            front = phase < 23
+            require(route[index, 5] == (0 if front else 180), f"wrong stable sign view in {path}")
+            # These are the unfiltered values written into the diagnostic attachment.
+            board = (red == 255) & (green == 0) & (blue == 64)
+            glyph = (red == 255) & (blue == 223)
+            # Both wooden boards lie within this window throughout each stationary hold.
+            faces = np.s_[165:195, 245:392]
+            require(not np.any((blue == 96)[faces]), f"sign glyph skipped the pack's sign material in {path}")
+            require(int(board[faces].sum()) > 700, f"missing terrain sign-board material in {path}")
+            if front:
+                rows = [int((glyph & (green == 0))[170:192, 258:292].sum()),
+                        int((glyph & (green == 255))[170:192, 302:338].sum())]
+                require(rows[0] >= 15 and rows[1] >= 80, f"missing plain or fullbright front text in {path}")
+                other = np.s_[165:195, 376:445]
+            else:
+                rows = [int((glyph & (green == 255))[170:192, left:right].sum())
+                        for left, right in [(308, 332), (352, 378)]]
+                require(min(rows) >= 25, f"missing fullbright back text on one sign in {path}")
+                other = np.s_[165:195, 202:265]
+            control_count = int(normal_text[other].sum())
+            require(control_count >= 90 and not np.any(glyph[other]), f"missing or contaminated control in {path}")
+            counts.append([int(board[faces].sum()), *rows, control_count])
+            if not recordings:
+                front_hold.append(front)
+        require(len(counts) >= 35, "missing stationary views for the material probe")
+        recordings.append(np.asarray(counts))
+    require(np.allclose(poses[0], poses[1], rtol=0, atol=.0001), "sign camera paths differ")
+    ratio = recordings[1] / recordings[0]
+    require(ratio.min() >= .70 and ratio.max() <= 1.43, "sign marker coverage differs between renderers")
+    stats = {}
+    front_hold = np.asarray(front_hold)
+    for key, rows in zip(("iris", "vitrail"), recordings):
+        stats[key] = {"front_median_board_plain_glowing_control": np.median(rows[front_hold], axis=0).tolist(),
+                      "back_median_board_glowing_left_right_control": np.median(rows[~front_hold], axis=0).tolist()}
+    return {"settled_material_frames": len(recordings[0]), "materials": stats}
+
+
+def dim_sign(sets, mask_files):
+    verify_iris(mask_files[0][1].parent, [index for index, _ in mask_files])
+    routes = []
+    for files in [*sets, mask_files]:
+        route = np.loadtxt(files[0][1].parent / "poses.csv", delimiter=",")
+        require(np.array_equal(route[:, 0], [i for i, _ in files]), "missing sign camera poses")
+        routes.append(route[:, [1, 2, 3, 5, 6, 7, 8]])
+    require(all(r.shape == routes[0].shape and np.allclose(r, routes[0], rtol=0, atol=.0001) for r in routes),
+            "dim sign and material-mask camera paths differ")
+    visible = []
+    for seq in sets:
+        centers = [visible_sign_center(path, yaw <= 35) for (_, path), yaw in zip(seq, routes[0][:, 3])
+                   if yaw <= 35 or yaw >= 145]
+        visible.append(centers)
+    deltas = [np.max(np.abs(np.subtract(a, b))) for a, b in zip(*visible) if a is not None and b is not None]
+    require(deltas and max(deltas) <= 3.5, "visible low-light sign centers differ")
+    result = {"eligible_front_and_back_frames": len(visible[0]),
+              "visible": dict(zip(("iris", "vitrail"), [sum(c is not None for c in s) for s in visible])),
+              "paired_visible_frames": len(deltas), "max_visible_center_offset_pixels": float(max(deltas))}
+    for front in (True, False):
+        region = np.s_[170:190, 300:340] if front else np.s_[170:190, 308:332]
+        indices = range(5, 23) if front else range(45, 62)
+        samples = [[], []]
+        for i, (_, mask_path) in enumerate(mask_files):
+            if i % 96 not in indices:
+                continue
+            require(routes[0][i, 3] == (0 if front else 180), "expected stationary sign camera")
+            marker = pixels(mask_path)[region]
+            glyph = (marker == (255, 255, 223)).all(axis=2)
+            wood = (marker == (255, 0, 64)).all(axis=2)
+            require(glyph.sum() >= 25 and wood.sum() >= 80, f"missing sign material mask in {mask_path}")
+            for files, dst in zip(sets, samples):
+                image = pixels(files[i][1])[region].astype(np.int16)
+                red, green, blue = image.transpose(2, 0, 1)
+                chroma = np.minimum(red - green, blue - green) if front else np.minimum(blue - red, blue - green)
+                dst.append([*image[glyph].mean(axis=0), chroma[glyph].mean() - chroma[wood].mean()])
+        iris, vitrail = [np.median(s, axis=0) for s in samples]
+        require(min(iris[3], vitrail[3]) >= 3, "no resolvable glyph contrast against the sign board")
+        require(abs(iris[3] - vitrail[3]) <= max(1.0, abs(iris[3]) * .2), "dim sign contrast differs from Iris")
+        require(np.max(np.abs(iris[:3] - vitrail[:3])) <= 12, "dim sign RGB differs from Iris")
+        result["front" if front else "back"] = {
+            "stable_frames": len(samples[0]), "median_rgb_and_chroma_above_board":
+                {"iris": iris.tolist(), "vitrail": vitrail.tolist()}}
+    return result
 
 
 def beacon_poses(sequences):
@@ -274,18 +431,22 @@ def beacon_itrp(sets, marker):
 
 
 def main():
-    checks = {"shadow": shadow, "tess": tessellation, "pbr": pbr, "sign": sign, "beacon": beacon}
+    checks = {"shadow": shadow, "tess": tessellation, "pbr": pbr, "sign": sign, "sign-color": sign_color,
+              "sign-inputs": sign_inputs, "beacon": beacon}
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("feature", choices=[*checks, "pbr-reload", "beacon-itrp"])
+    parser.add_argument("feature", choices=[*checks, "pbr-reload", "beacon-itrp", "sign-low-light"])
     parser.add_argument("iris", type=Path)
     parser.add_argument("vitrail", type=Path)
     parser.add_argument("--beam-mask", type=Path, help="Iris beacon diagnostic capture for beacon-itrp")
+    parser.add_argument("--sign-mask", type=Path, help="matching Iris sign-inputs capture for sign-low-light")
     parser.add_argument("--caster-log", type=Path, help="also check shadow casters in the Vitrail beacon-itrp run log")
     parser.add_argument("--unpowered", nargs=2, type=Path, metavar=("IRIS", "VITRAIL"),
                         help="matching beacon-off captures for wall and ground comparisons")
     args = parser.parse_args()
     if (args.feature == "beacon-itrp") != (args.beam_mask is not None):
         parser.error("beacon-itrp requires --beam-mask; other comparisons use the two capture directories")
+    if (args.feature == "sign-low-light") != (args.sign_mask is not None):
+        parser.error("use --sign-mask with sign-low-light")
     if args.caster_log:
         if args.feature != "beacon-itrp":
             parser.error("--caster-log applies to beacon-itrp")
@@ -298,7 +459,12 @@ def main():
     sets = [frames(folder) for folder in (args.iris, args.vitrail)]
     require(len(sets[0]) == len(sets[1]) and len(sets[0]) >= 96, "expected matching captures of at least 96 frames")
     evidence = verify_pack_pair(args.iris, args.vitrail, [i for i, _ in sets[0]])
-    result = beacon_itrp(sets, frames(args.beam_mask)) if args.beam_mask else checks[args.feature](sets)
+    if args.beam_mask:
+        result = beacon_itrp(sets, frames(args.beam_mask))
+    elif args.sign_mask:
+        result = dim_sign(sets, frames(args.sign_mask))
+    else:
+        result = checks[args.feature](sets)
     if args.unpowered:
         result["receivers"] = beacon_receivers(sets, [frames(folder) for folder in args.unpowered], evidence)
     print(json.dumps({"reference": evidence, "frames_per_renderer": len(sets[0]), **result}))

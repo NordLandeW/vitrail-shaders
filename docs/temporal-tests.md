@@ -136,8 +136,47 @@ and reports how many renders elapsed before the wall reappeared.
 
 ```console
 python tools/compare_feature_frames.py sign iris/capture vitrail/capture
+python tools/compare_feature_frames.py sign-color iris/capture vitrail/capture
 python tools/compare_feature_frames.py beacon iris-probe/capture vitrail-probe/capture
 python tools/compare_feature_frames.py beacon-itrp iris-itrp/capture vitrail-itrp/capture --beam-mask iris-probe/capture --caster-log vitrail-itrp/logs/latest.log
+```
+
+The sign route checks the positions of front magenta and back blue lettering.
+`sign-color` also compares the amount and strength of magenta on the glowing
+oak sign and the ink contrast on the plain warped sign. Save the two signs
+with their text before making the two renderer copies. Omit the `fill` and
+`setblock` commands when loading the saved scene. The pool sets the daylight
+clock to 3000. Append `sign-night.commands` for the 18000-tick comparison.
+
+For a material-level check, build an instrumented copy of the real
+Complementary Unbound r5.9.3 pack and select the same generated archive on
+both renderers. Append `sign-control.commands` to spawn a separate text
+display alongside the signs. Keep the sign route and record 96 frames.
+
+```console
+python tools/build_sign_probe.py ComplementaryUnbound_r5.9.3.zip sign-inputs.zip
+python tools/compare_feature_frames.py sign-inputs iris/capture vitrail/capture
+```
+
+The probe reads the sign board's terrain material ID, the glyph's block entity
+ID and lightmap, and a marker set inside Complementary's own sign material
+branch. It checks that ordinary display text stays on the entity pass without
+inheriting the sign ID. Set `mixin.features.render.gui.font=false` in the test
+instance's `config/sodium-mixins.properties` and repeat to exercise
+Minecraft's ordinary vertex builder. Check the launch log for the disabled
+`font.BakedGlyphMixin` before counting that run.
+
+For iterationRP at night, record one session with `sign-night.commands` and one
+with `sign-lit-night.commands`. The latter places four froglights in the floor
+beside the signs. The unlit magenta face can fall below the colour threshold
+in Iris itself. The following check uses the matching diagnostic Iris frames
+to locate glyphs and neighbouring wood independently of their final colour.
+It reports how many front and back views meet the usual visibility threshold,
+the centre offsets in those pairs, and RGB and chroma contrast at the two
+stationary camera poses.
+
+```console
+python tools/compare_feature_frames.py sign-low-light iris/capture vitrail/capture --sign-mask iris-sign-inputs/capture
 ```
 
 To record the same view with both beams off, clone the powered fixture and apply

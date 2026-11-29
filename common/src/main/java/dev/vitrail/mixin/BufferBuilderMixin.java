@@ -1,6 +1,7 @@
 package dev.vitrail.mixin;
 
 import dev.vitrail.glsl.EntityVertex;
+import dev.vitrail.glsl.GlyphVertex;
 import dev.vitrail.glsl.MovingBlockVertex;
 import dev.vitrail.mixin.access.ByteBufferBuilderAccessor;
 import dev.vitrail.render.EntityFrame;
@@ -114,6 +115,9 @@ public abstract class BufferBuilderMixin {
 	@Unique
 	private int vitrail$normal;
 
+	@Unique
+	private boolean vitrail$glyph;
+
 	/**
 	 * How many corners a polygon of this builder has, or nought where its topology draws none that
 	 * can be walked: a strip and a fan share corners with their neighbours, so there is no place a
@@ -158,6 +162,10 @@ public abstract class BufferBuilderMixin {
 		int position = vitrail$offsetOf("Position");
 		int texCoord = vitrail$offsetOf("UV0");
 		int normal = vitrail$offsetOf("Normal");
+		if (normal < 0) {
+			normal = vitrail$offsetOf(GlyphVertex.NORMAL);
+			this.vitrail$glyph = normal >= 0;
+		}
 		// Five or none, and never some of them: what this builder is is one question, and a format
 		// carrying the first without the rest is not a state this engine can build. Answering it the
 		// way a builder of any other format is answered is what keeps a constructor the game runs
@@ -206,6 +214,9 @@ public abstract class BufferBuilderMixin {
 		vitrail$fill();
 
 		long pointer = callback.getReturnValueJ();
+		if (this.vitrail$glyph) {
+			MemoryUtil.memPutInt(pointer + this.vitrail$normal, EntityFrame.GLYPH_NORMAL);
+		}
 		if (this.vitrail$identifiers >= 0) {
 			long identifiers = pointer + this.vitrail$identifiers;
 			MemoryUtil.memPutShort(identifiers, (short) EntityIdentifiers.entity());
@@ -361,7 +372,7 @@ public abstract class BufferBuilderMixin {
 			face[0] = EntityFrame.unpack(given, 0);
 			face[1] = EntityFrame.unpack(given, 1);
 			face[2] = EntityFrame.unpack(given, 2);
-		} else if (this.vitrail$midBlock >= 0) {
+		} else if (this.vitrail$glyph || this.vitrail$midBlock >= 0) {
 			int normal = EntityFrame.pack(face[0], face[1], face[2], 0.0F);
 			for (int at = 0; at < 4; at++) {
 				MemoryUtil.memPutInt(base + corner[at] + this.vitrail$normal, normal);

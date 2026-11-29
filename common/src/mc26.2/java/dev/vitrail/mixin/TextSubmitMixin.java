@@ -2,6 +2,8 @@ package dev.vitrail.mixin;
 
 import dev.vitrail.render.BlockEntityGeometry;
 import dev.vitrail.render.BlockEntityOrigin;
+import dev.vitrail.render.EntityIdentifiers;
+import dev.vitrail.render.SubmittedIdentifiers;
 
 import net.minecraft.client.gui.Font;
 import net.minecraft.util.FormattedCharSequence;
@@ -28,16 +30,25 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * built inside the submit call, while the dispatcher's mark is still up.
  */
 @Mixin(net.minecraft.client.renderer.feature.TextFeatureRenderer.Submit.class)
-public abstract class TextSubmitMixin implements BlockEntityOrigin {
+public abstract class TextSubmitMixin implements BlockEntityOrigin, SubmittedIdentifiers {
 
 	@Unique
 	private boolean vitrail$blockEntity;
+
+	@Unique
+	private long vitrail$identifiers;
 
 	@Inject(method = "<init>", at = @At("RETURN"), require = 1)
 	private void vitrail$capture(Matrix4fc pose, float x, float y, FormattedCharSequence string,
 			boolean dropShadow, Font.DisplayMode displayMode, int lightCoords, int color,
 			int backgroundColor, int outlineColor, CallbackInfo callback) {
 		this.vitrail$blockEntity = BlockEntityGeometry.submitting();
+		this.vitrail$identifiers = EntityIdentifiers.packed();
+	}
+
+	@Override
+	public long vitrail$identifiers() {
+		return this.vitrail$identifiers;
 	}
 
 	@Override

@@ -1,6 +1,7 @@
 package dev.vitrail.render;
 
 import dev.vitrail.glsl.EntityVertex;
+import dev.vitrail.glsl.VertexInputs;
 import dev.vitrail.glsl.LinesVertex;
 import dev.vitrail.glsl.MovingBlockVertex;
 import dev.vitrail.glsl.PackProgram;
@@ -101,10 +102,10 @@ final class EntityProgram extends FamilyProgram {
 	 * {@code GlintVertex} makes every other name with a constant. A set fixed here would have the log
 	 * tell a reader that the glint's mesh carries a tangent, and telling a reader which names are
 	 * real is the whole of what that line is for. The lines rows come in the same way with a mesh of
-	 * their own, and {@code LinesVertex} says which of the names it really carries. The text takes
-	 * the glint's answer for the glint's reason: a glyph is four elements of the game's at most, and
-	 * {@code GlyphVertex} makes every name a pack reads beyond them with a constant, where Iris
-	 * fills the mid texture coordinate and the tangent off a wider mesh of its own.
+	 * their own, and {@code LinesVertex} says which of the names it really carries. Lightmapped
+	 * world glyphs carry a tangent and sprite midpoint computed from the four corners, as do
+	 * entities. The text backgrounds and see-through glyphs keep the game's narrow formats and
+	 * use the defaults supplied by {@code GlyphVertex}.
 	 * <p>
 	 * {@code mc_Entity} is in none of the answers and is the one worth naming, since the chunk mesh
 	 * does carry it: an entity is not a block state and has no id to travel on, so a pack branching on
@@ -112,7 +113,7 @@ final class EntityProgram extends FamilyProgram {
 	 * is a constant under both engines.
 	 */
 	private static Set<String> answered(EntityDraw.Element element) {
-		if (element.glint() || element.text()) {
+		if (element.glint() || (element.text() && element.inputs() != VertexInputs.GLYPH_WORLD)) {
 			return Set.of();
 		}
 

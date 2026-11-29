@@ -1,6 +1,7 @@
 package dev.vitrail.sodium;
 
 import dev.vitrail.glsl.EntityVertex;
+import dev.vitrail.glsl.GlyphVertex;
 import dev.vitrail.render.EntityFrame;
 import dev.vitrail.render.EntityIdentifiers;
 import dev.vitrail.render.EntityMesh;
@@ -55,6 +56,7 @@ public final class EntityMeshSerializer implements VertexSerializer {
 	private final int position;
 	private final int texCoord;
 	private final int normalOffset;
+	private final boolean glyph;
 
 	private EntityMeshSerializer(VertexFormat source, VertexFormat target) {
 		this.sourceStride = source.getVertexSize();
@@ -64,7 +66,8 @@ public final class EntityMeshSerializer implements VertexSerializer {
 		this.tangentOffset = offset(target, EntityVertex.TANGENT);
 		this.position = offset(source, "Position");
 		this.texCoord = offset(source, "UV0");
-		this.normalOffset = offset(source, "Normal");
+		this.glyph = target.contains(GlyphVertex.NORMAL);
+		this.normalOffset = this.glyph ? offset(target, GlyphVertex.NORMAL) : offset(source, "Normal");
 	}
 
 	private static int offset(VertexFormat format, String element) {
@@ -82,6 +85,7 @@ public final class EntityMeshSerializer implements VertexSerializer {
 	 */
 	public static void register() {
 		register(DefaultVertexFormat.ENTITY, EntityMesh.format());
+		register(DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR, EntityMesh.glyphFormat());
 		VertexFormat special = GamePipelines.specialFoilFormat();
 		if (special != null) {
 			register(special, EntityMesh.specialFoilFormat());
@@ -128,7 +132,8 @@ public final class EntityMeshSerializer implements VertexSerializer {
 			long third = second + this.sourceStride;
 			long fourth = third + this.sourceStride;
 
-			int normal = MemoryUtil.memGetInt(from + this.normalOffset);
+			int normal = this.glyph ? glyphNormal(from, second, third, fourth)
+					: MemoryUtil.memGetInt(from + this.normalOffset);
 			float midU = (MemoryUtil.memGetFloat(from + this.texCoord)
 					+ MemoryUtil.memGetFloat(second + this.texCoord)
 					+ MemoryUtil.memGetFloat(third + this.texCoord)
@@ -157,6 +162,9 @@ public final class EntityMeshSerializer implements VertexSerializer {
 
 			for (int corner = 0; corner < 4; corner++) {
 				copy(from, into, entity, blockEntity, item);
+				if (this.glyph) {
+					MemoryUtil.memPutInt(into + this.normalOffset, normal);
+				}
 				MemoryUtil.memPutFloat(into + this.midTexCoord, midU);
 				MemoryUtil.memPutFloat(into + this.midTexCoord + 4L, midV);
 				MemoryUtil.memPutInt(into + this.tangentOffset, tangent);
@@ -167,12 +175,29 @@ public final class EntityMeshSerializer implements VertexSerializer {
 
 		for (int vertex = quads << 2; vertex < vertices; vertex++) {
 			copy(from, into, entity, blockEntity, item);
+			if (this.glyph) {
+				MemoryUtil.memPutInt(into + this.normalOffset, EntityFrame.GLYPH_NORMAL);
+			}
 			MemoryUtil.memPutFloat(into + this.midTexCoord, 0.0F);
 			MemoryUtil.memPutFloat(into + this.midTexCoord + 4L, 0.0F);
 			MemoryUtil.memPutInt(into + this.tangentOffset, EntityFrame.FLAT);
 			from += this.sourceStride;
 			into += this.targetStride;
 		}
+	}
+
+	private int glyphNormal(long first, long second, long third, long fourth) {
+		long a = first + this.position;
+		long b = second + this.position;
+		long c = third + this.position;
+		long d = fourth + this.position;
+		float[] face = new float[3];
+		return EntityFrame.faceNormal(face,
+				MemoryUtil.memGetFloat(a), MemoryUtil.memGetFloat(a + 4), MemoryUtil.memGetFloat(a + 8),
+				MemoryUtil.memGetFloat(b), MemoryUtil.memGetFloat(b + 4), MemoryUtil.memGetFloat(b + 8),
+				MemoryUtil.memGetFloat(c), MemoryUtil.memGetFloat(c + 4), MemoryUtil.memGetFloat(c + 8),
+				MemoryUtil.memGetFloat(d), MemoryUtil.memGetFloat(d + 4), MemoryUtil.memGetFloat(d + 8))
+				? EntityFrame.pack(face[0], face[1], face[2], 0.0F) : EntityFrame.GLYPH_NORMAL;
 	}
 
 	/**

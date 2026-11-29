@@ -1002,11 +1002,10 @@ public final class GlslTranslator {
 			if (this.translator.samplers.containsKey(FOIL_TEXTURE)) {
 				named.add(FOIL_UV);
 			}
-			if (this.translator.inputs.overlay()) {
-				if (this.translator.used.contains(ENTITY_COLOR)) {
-					named.add(ENTITY_COLOR);
-				}
-
+			if (this.translator.inputs.overlay() && this.translator.used.contains(ENTITY_COLOR)) {
+				named.add(ENTITY_COLOR);
+			}
+			if (this.translator.inputs.identifiers()) {
 				for (String identifier : ENTITY_IDS) {
 					if (this.translator.used.contains(identifier)) {
 						named.add(identifier);
@@ -1042,7 +1041,7 @@ public final class GlslTranslator {
 			if (this.translator.stage == ProgramStage.VERTEX && varyings.contains(FOIL_UV)) {
 				this.translator.gameTextureMatrix++;
 			}
-			if (this.translator.entityWrapped && varyings.contains(ENTITY_COLOR)) {
+			if (this.translator.entityWrapped && this.translator.inputs.overlay() && varyings.contains(ENTITY_COLOR)) {
 				this.translator.makesOverlayColour = true;
 				this.translator.samplers.put(OVERLAY, SAMPLER_2D + " " + OVERLAY);
 			}
@@ -1230,7 +1229,7 @@ public final class GlslTranslator {
 		// declared one of the three itself, given here for a pack that never declares them. The two
 		// halves have to agree: a name offered here and taken out of the block there would be a
 		// declaration in the block that the varying of the same name then redeclares.
-		if (LegacyGlsl.drawsEntities(this.program) && !this.inputs.overlay()) {
+		if (LegacyGlsl.drawsEntities(this.program) && !this.inputs.identifiers()) {
 			for (Map.Entry<String, String> member : LegacyGlsl.ENTITY_UNIFORMS.entrySet()) {
 				if (this.used.contains(member.getKey())
 						&& !this.declaredNames.contains(member.getKey())) {
@@ -4239,9 +4238,9 @@ public final class GlslTranslator {
 		boolean terrain = this.inputs.terrain();
 		boolean distant = this.inputs == VertexInputs.DISTANT;
 		boolean depth = namesClipPosition();
-		boolean overlay = this.inputs.overlay();
+		boolean identifiers = this.inputs.identifiers();
 		boolean lines = this.inputs == VertexInputs.LINES;
-		if (!terrain && !distant && !depth && !overlay && !lines) {
+		if (!terrain && !distant && !depth && !identifiers && !lines) {
 			return;
 		}
 
@@ -4253,7 +4252,7 @@ public final class GlslTranslator {
 		this.tokens.replace(name, PACK_MAIN);
 		this.terrainPrologue = terrain;
 		this.distantPrologue = distant;
-		this.entityWrapped = overlay;
+		this.entityWrapped = identifiers;
 		this.linesWrapped = lines;
 		if (lines) {
 			// The widening reads the screen size off the two uniforms a pack may read and often
@@ -4419,7 +4418,8 @@ public final class GlslTranslator {
 
 	/** Whether the header names this itself on this mesh, so that a global of it would redeclare it. */
 	private boolean headerDeclares(String name) {
-		return this.inputs.overlay() && (ENTITY_COLOR.equals(name) || ENTITY_IDS.contains(name));
+		return (this.inputs.overlay() && ENTITY_COLOR.equals(name))
+				|| (this.inputs.identifiers() && ENTITY_IDS.contains(name));
 	}
 
 	/**
@@ -4949,6 +4949,8 @@ public final class GlslTranslator {
 		// (EntityPatcher.java:130-132).
 		if (this.inputs.overlay()) {
 			this.blockMembers.remove(ENTITY_COLOR);
+		}
+		if (this.inputs.identifiers()) {
 			ENTITY_IDS.forEach(this.blockMembers::remove);
 		}
 	}

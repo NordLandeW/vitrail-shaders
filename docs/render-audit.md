@@ -76,16 +76,44 @@ noise correction. The glint on the compass animates on independent client clocks
 
 The 26.3 modpack comparison used 48 mods, 2562 by 1442 output and a 90-second
 warm-up. Its 384 frames cover both renderers with and without the ordinary bow.
-The bow matched at 91.0% within two pixels, with 462 Iris pixels and 503 Vitrail
+The bow matched at 90.5% within two pixels, with 462 Iris pixels and 518 Vitrail
 pixels above the shared strong-signal cutoff of 9/255. The back-wall luminance
-was 26.78 in Iris and 26.57 in Vitrail for both equipment states. After the
-final noise change, the 26.3 gallery exercised 136 distinct SPIR-V modules, all
-byte-identical to the corresponding modules in this modpack capture. The only
-two iterationRP programs whose translated code changed require Distant Horizons,
-which the modpack did not load. Vitrail exited normally. The Iris
+was 26.78 in Iris and 26.57 in Vitrail for both equipment states. Vitrail
+exited normally. The Iris
 test processes timed out during shutdown after recording every frame and
 pipeline state and logging a successful world save. The Vulkan NeoForge
 instances on both game versions also passed the 12-subject iterationRP gallery.
+
+## Sign text
+
+In the 26.3 Complementary day scene the unrepaired front sign had 76 bright
+magenta pixels, against 196 in Iris. The sign model and letters were already
+in the right place. A diagnostic based on the pack's own block program
+recorded its input material ID, the lightmap and entry into its sign-text
+branch. On a front view with 159 fullbright and 34 ordinary glyph pixels,
+Iris supplied material 5004 for all 193. Vitrail supplied it for none, even
+though the lightmap correctly marked all 159 fullbright pixels.
+
+Both clients now retain the block entity's material on the submitted glyphs.
+In the same Complementary day scene, both produced 196 bright magenta pixels.
+The 95th-percentile magenta strength was 140.6 in Iris and 141.5 in Vitrail.
+The same frame contains a separate text display; neither renderer gave it
+the sign material. Each supported game version passed the 96-frame material
+check with Sodium's fast font path and again with that path disabled to
+exercise the standard game vertex writer.
+
+At night, the Complementary front sign had 222 bright magenta pixels in Iris
+on both game versions. Vitrail measured 222 on 26.2 and 223 on 26.3. The
+largest measured displacement of the lettering was one pixel on this route.
+
+With iterationRP at midnight and no nearby lamps, the front letters have
+less than 6/255 contrast against the wood in both renderers. The bright-ink
+position test could resolve only 28 paired views on 26.2 and 27 on 26.3.
+A separate measurement using the material masks covered the 35 stationary
+front and back views. The blue text on the back retained a difference: on
+26.3 its contrast was 78.72 in Iris and 69.69 in Vitrail (75.42 and 66.82
+on 26.2). Adding lamps brought the forward-facing text to 74.39 and 72.62
+on 26.3 and 75.07 and 74.63 on 26.2.
 
 ## Sky and beacons
 

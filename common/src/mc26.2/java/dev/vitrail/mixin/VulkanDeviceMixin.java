@@ -148,7 +148,7 @@ public abstract class VulkanDeviceMixin implements StalePipelines {
 	 */
 	@Unique
 	private static boolean declaresGameEntity(RenderPipeline pipeline) {
-		if (EntityMesh.extendedBlock(pipeline)) {
+		if (EntityMesh.extendedBlock(pipeline) || EntityMesh.worldGlyph(pipeline)) {
 			return true;
 		}
 

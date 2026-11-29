@@ -187,12 +187,15 @@ public final class EntityVertex {
 		// and for the same reason: a global initialised from a vertex input is not a constant
 		// expression. The rest stay constants, mc_Entity among them, and what the picture is then
 		// wrong about is what the caller has to name in the log.
+		appendSpriteInputs(lines, used, synthesized);
+		return List.copyOf(lines);
+	}
+
+	static void appendSpriteInputs(List<String> lines, Set<String> used, Map<String, String> synthesized) {
 		VertexPrologue.globals(used, synthesized, Map.of()).forEach((name, type) -> lines.add(
 				ANSWERED.contains(name)
 						? "#define " + name + " " + answer(name, type)
 						: VertexPrologue.declaration(name, type)));
-
-		return List.copyOf(lines);
 	}
 
 	/** One of the two names the mesh answers, in the shape the pack declared it under. */

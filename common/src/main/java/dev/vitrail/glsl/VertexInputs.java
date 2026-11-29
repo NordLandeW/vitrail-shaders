@@ -128,6 +128,9 @@ public enum VertexInputs {
 	 */
 	GLYPH,
 
+	/** Lightmapped world text with per-quad identifiers and tangent frame. */
+	GLYPH_WORLD,
+
 	/**
 	 * The game's own sky meshes. Not one format either: {@code SkyRenderer} binds
 	 * four between its eight passes, so the elements to declare come from the pass rather than from
@@ -224,6 +227,11 @@ public enum VertexInputs {
 		return this == ENTITY || this == ENTITY_FULLBRIGHT || inlineFoil();
 	}
 
+	/** Meshes that transmit entity, block entity and held item identifiers per vertex. */
+	public boolean identifiers() {
+		return overlay() || this == GLYPH_WORLD;
+	}
+
 	/**
 	 * The names the head declares for itself, which the pack may therefore not use for anything of
 	 * its own.
@@ -256,6 +264,7 @@ public enum VertexInputs {
 			case MOVING_BLOCK, BEACON_BEAM -> MovingBlockVertex.ATTRIBUTES;
 			case LINES -> LinesVertex.ATTRIBUTES;
 			case GLYPH -> GlyphVertex.ATTRIBUTES;
+			case GLYPH_WORLD -> GlyphVertex.EXTENDED;
 			case PARTICLE -> ParticleVertex.ATTRIBUTES;
 			case SKY -> SkyVertex.ATTRIBUTES;
 			case CLOUDS -> CloudVertex.ATTRIBUTES;

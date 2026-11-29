@@ -1,0 +1,5 @@
+time set 18000
+setblock 15 279 -1 minecraft:ochre_froglight
+setblock 16 279 -1 minecraft:ochre_froglight
+setblock 15 279 1 minecraft:ochre_froglight
+setblock 16 279 1 minecraft:ochre_froglight

@@ -1,6 +1,7 @@
 package dev.vitrail.render;
 
 import dev.vitrail.glsl.EntityVertex;
+import dev.vitrail.glsl.GlyphVertex;
 import dev.vitrail.glsl.MovingBlockVertex;
 import dev.vitrail.Vitrail;
 
@@ -104,6 +105,7 @@ public final class EntityMesh {
 	 * state, and Sodium hands every format a global id at construction
 	 * ({@code mixin/core/render/VertexFormatMixin}), which its serializer registry keys its cache on.
 	 */
+	private static final VertexFormat GLYPH_FORMAT = extend(DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR);
 	private static final VertexFormat FORMAT = extend(DefaultVertexFormat.ENTITY);
 	private static final VertexFormat SPECIAL_FOIL_FORMAT = GamePipelines.specialFoilFormat() == null
 			? FORMAT : extend(GamePipelines.specialFoilFormat());
@@ -164,6 +166,11 @@ public final class EntityMesh {
 		return FORMAT;
 	}
 
+	/** World text retains its vanilla prefix and carries the context and frame of each glyph. */
+	public static VertexFormat glyphFormat() {
+		return GLYPH_FORMAT;
+	}
+
 	/** The extended 26.3 item format retaining its projected foil UV. */
 	public static VertexFormat specialFoilFormat() {
 		return SPECIAL_FOIL_FORMAT;
@@ -175,6 +182,13 @@ public final class EntityMesh {
 	 */
 	public static VertexFormat movingBlockFormat() {
 		return MOVING_BLOCK_FORMAT;
+	}
+
+	/** The four glyph pipelines that retain the world lightmap, including the offset inside glowing outlines. */
+	@SuppressWarnings("ReferenceEquality")
+	public static boolean worldGlyph(RenderPipeline pipeline) {
+		return pipeline == RenderPipelines.TEXT || pipeline == RenderPipelines.TEXT_GRAYSCALE
+				|| pipeline == RenderPipelines.TEXT_POLYGON_OFFSET || pipeline == RenderPipelines.TEXT_GRAYSCALE_POLYGON_OFFSET;
 	}
 
 	/** Whether the mesh really carries the identifiers as things stand. */
@@ -191,6 +205,9 @@ public final class EntityMesh {
 	static @Nullable VertexFormat extendedBinding(RenderPipeline pipeline, @Nullable VertexFormat declared) {
 		@SuppressWarnings("ReferenceEquality")
 		boolean entity = declared == DefaultVertexFormat.ENTITY;
+		if (worldGlyph(pipeline) && declared == DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR) {
+			return GLYPH_FORMAT;
+		}
 		if (entity) {
 			return FORMAT;
 		}
@@ -416,6 +433,11 @@ public final class EntityMesh {
 		VertexFormat.Builder builder = VertexFormat.builder(base.getStepRate());
 		for (VertexFormatElement element : base.getElements()) {
 			builder.addAttribute(element.name(), element.format());
+		}
+
+		if (base == DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR) {
+			// A custom semantic lets the vanilla text writer omit the normal. We fill it per quad.
+			builder.addAttribute(GlyphVertex.NORMAL, GpuFormat.RGBA8_SNORM);
 		}
 
 		return builder.addAttribute(EntityVertex.IDENTIFIERS, GpuFormat.RGBA16_UINT)

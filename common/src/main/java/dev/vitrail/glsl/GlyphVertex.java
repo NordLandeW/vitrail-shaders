@@ -34,38 +34,9 @@ import java.util.Set;
  * ({@code IntermediaryShaderModule.rebind:205-207}) and an element the stage does not declare being
  * stepped over, which shifts the location of everything after it without a word being said.
  * <p>
- * <strong>The order is 26.2's and it is not the order Iris reads.</strong> The world's glyph was
- * {@code POSITION_COLOR_TEX_LIGHTMAP} on 26.1, which is what Iris keys its widening on
- * ({@code mixin/vertices/MixinBufferBuilder.java:112-116}); 26.2 lays the same four out as
- * {@code POSITION_TEX_LIGHTMAP_COLOR} and takes the light map off both see-through pipelines
- * altogether. Nothing here depends on the byte offsets, the elements being matched by name, but a
- * head written from Iris's list rather than from the bound one would declare a light map two of
- * these pipelines have not got.
- * <p>
- * <strong>Iris draws a glyph from a WIDER mesh than the game's, so four of the names a pack reads
- * are constants here and values there. That is a divergence and it is written out in the three
- * parts one owes.</strong>
- * <p>
- * What Iris does: it widens the glyph format on the way to the buffer,
- * {@code mixin/vertices/MixinBufferBuilder.iris$extendFormat:112-117} handing back
- * {@code IrisVertexFormats.GLYPH}, which is the four elements plus a normal, an entity identifier,
- * a mid texture coordinate and a tangent ({@code vertices/IrisVertexFormats.java:62-72}), and then
- * fills what it added: the normal and the tangent are computed per quad and the mid texture
- * coordinate averaged over its four corners ({@code vertices/sodium/GlyphExtVertexSerializer.java:27-48}),
- * and the three identifiers are copied off the captured rendering state ({@code :63-66}).
- * <p>
- * What stops that here: widening a mesh is what {@code EntityMesh} does, for one format and one
- * only, and it is a format of this engine's with a Sodium serializer behind it. Nothing widens the
- * text formats, so what the game laid out is the whole of what reaches this stage. It is the
- * position {@link CrumblingVertex} is in, and for the same reason.
- * <p>
- * What it costs the image: a pack whose {@code gbuffers_entities_translucent} does its own normal
- * mapping reads a fixed direction where Iris hands it the quad's own, a tangent that is the
- * prologue's default and a mid texture coordinate of nought, so a glyph is shaded flat. On a name
- * plate that costs nothing anyone can see, the quad facing the camera being exactly the direction
- * the constant names; on a sign's board, which faces the wall it hangs on, a pack that lights by
- * the normal lights the text as though it faced the player. And {@code mc_Entity} is nought here,
- * as it is on every mesh of the game that carries no block id.
+ * Iris 1.11 widens the lightmapped world font layout. These quads carry the submitting entity,
+ * block entity and item IDs as well as the face normal, sprite midpoint and tangent. Background
+ * and see-through formats retain the game's layout and supply defaults for missing elements.
  * <p>
  * <strong>The light map is answered at full light where the format has none</strong>, which is the
  * three see-through pipelines, and that is the answer Iris hands every mesh without the element
@@ -78,6 +49,12 @@ public final class GlyphVertex {
 
 	/** The elements of a glyph in the world, in the format's own order. */
 	public static final List<String> WORLD = List.of("Position", "UV0", "UV2", "Color");
+
+	/** A custom semantic keeps the vanilla glyph writer from requiring a normal it does not supply. */
+	public static final String NORMAL = "GlyphNormal";
+
+	public static final List<String> EXTENDED = List.of("Position", "UV0", "UV2", "Color", NORMAL,
+			EntityVertex.IDENTIFIERS, EntityVertex.MID_TEX_COORD, EntityVertex.TANGENT);
 
 	/** The same glyph read through a wall, which 26.2 draws without a light map. */
 	public static final List<String> SEE_THROUGH = List.of("Position", "UV0", "Color");
@@ -139,12 +116,13 @@ public final class GlyphVertex {
 		lines.add("#define of_MultiTexCoord2 " + light);
 		lines.addAll(VertexPrologue.blankTexCoords());
 
-		// The constant every mesh of the game without a normal gets here, and Iris's own answer for
-		// such a mesh (transform/transformer/VanillaTransformer.java:152-154). A glyph really has a
-		// facing and this head cannot know it: the class comment says what that costs.
-		lines.add("#define of_Normal vec3(0.0, 0.0, 1.0)");
-
-		lines.addAll(VertexPrologue.tail(used, synthesized));
+		if (bound.contains(NORMAL)) {
+			lines.add("#define of_Normal " + NORMAL + ".xyz");
+			EntityVertex.appendSpriteInputs(lines, used, synthesized);
+		} else {
+			lines.add("#define of_Normal vec3(0.0, 0.0, 1.0)");
+			lines.addAll(VertexPrologue.tail(used, synthesized));
+		}
 
 		return List.copyOf(lines);
 	}

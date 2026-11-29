@@ -513,7 +513,7 @@ public final class GraphicsApi {
 	 * blocks and beacon beams also change vertex stride with this binding.
 	 */
 	private static boolean declaresGameEntity(RenderPipeline pipeline) {
-		if (EntityMesh.extendedBlock(pipeline)) {
+		if (EntityMesh.extendedBlock(pipeline) || EntityMesh.worldGlyph(pipeline)) {
 			return true;
 		}
 
