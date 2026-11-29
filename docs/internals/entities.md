@@ -383,7 +383,7 @@ share a format: its eight pipelines bind four of the game's between them, a glyp
 carrying a light map, a glyph read through a wall carrying none, and a text display's box carrying no
 texture coordinate at all.
 
-Both beacon pipelines use `gbuffers_beaconbeam` with full light and the block entity render stage. The core precedes deferred shading. The halo keeps the game's blend and depth-write settings and follows deferred shading. During the shadow pass both resolve `shadow_entities`. The pack can supply `gbuffers_textured` as the camera fallback. Lightning still uses the game's shader.
+Both beacon pipelines use `gbuffers_beaconbeam` with full light and the block entity render stage. The core precedes deferred shading. The halo keeps the game's blend and depth-write settings and follows deferred shading. The pack can supply `gbuffers_textured` as the camera fallback. In the shadow pass, Iris cancels the shared beam submission used by beacons and end gateways before it queues either layer. Vitrail applies the same rule. Solid block geometry still casts normally. Direct users of the beam render pipelines retain the `shadow_entities` mapping. Lightning still uses the game's shader.
 
 That is not taken on trust either. Every piece states the format it claims, and the
 claim is compared against what the pipeline really binds before the pack is read for it, because the

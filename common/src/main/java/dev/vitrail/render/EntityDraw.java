@@ -1245,6 +1245,7 @@ public final class EntityDraw extends FamilyDraw {
 				.filter(mob -> mob.pipeline() != RenderPipelines.ENTITY_SHADOW && !mob.lines())
 				.map(mob -> {
 					if (mob.beaconBeam()) {
+						// Direct users of the pipeline can still cast. BeaconRenderer skips its own beams at submission.
 						return new Element(mob.pipeline(), "shadow_" + mob.element(), SHADOW_ENTITIES,
 								AlphaTest.OFF, RenderStage.ENTITIES, false);
 					}

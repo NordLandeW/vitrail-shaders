@@ -43,6 +43,12 @@ for red and 0.56 pixels for white. The surrounding sky was brighter on Vitrail.
 The median red-minus-blue contrast against adjacent sky measured 86% and 78%
 of Iris for the two respective beams.
 
+Those measurements covered the camera pass. A later iterationRP session
+recorded both beam layers drawing into the shadow map, which let the light
+column cast a shadow on nearby surfaces. Iris 1.11.4 on 26.2 and 1.11.7 on
+26.3 cancel the shared beam submission during shadow rendering. Vitrail now
+does the same before either layer is queued.
+
 A diagnostic pack tested both the dedicated beam program and its textured
 fallback. With the same saved world on both renderers, both the opaque core
 and the blended halo appeared on every frame. On 26.3 a separate 480-frame run

@@ -135,7 +135,7 @@ and reports how many renders elapsed before the wall reappeared.
 ```console
 python tools/compare_feature_frames.py sign iris/capture vitrail/capture
 python tools/compare_feature_frames.py beacon iris-probe/capture vitrail-probe/capture
-python tools/compare_feature_frames.py beacon-itrp iris-itrp/capture vitrail-itrp/capture --beam-mask iris-probe/capture
+python tools/compare_feature_frames.py beacon-itrp iris-itrp/capture vitrail-itrp/capture --beam-mask iris-probe/capture --caster-log vitrail-itrp/logs/latest.log
 ```
 
 The beacon diagnostic marks fullbright pixels at the block entity render stage.
@@ -143,7 +143,9 @@ Its deferred pass changes the core marker in colortex4. The halo writes a second
 marker to the published target afterwards. Run the same comparison on the
 fallback pack, which supplies only `gbuffers_textured` for the beam. The iterationRP
 comparison uses the diagnostic Iris silhouette to locate both beams and measures
-their positions and contrast against adjacent sky at each camera pose.
+their positions and contrast against adjacent sky at each camera pose. The caster
+check uses the same session's draw log. It requires a solid terrain shadow draw
+and both camera beam draws, and flags either beam layer entering the shadow map.
 
 Capture starts after 120 renders and seven seconds of warmup. The nine
 `poses.csv` fields are render ID, eye X/Y/Z, monotonic nanoseconds, yaw, pitch,

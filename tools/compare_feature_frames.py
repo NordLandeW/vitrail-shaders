@@ -204,6 +204,17 @@ def beam_signal(image, y, x):
     return strength, center, sky
 
 
+def check_beacon_casters(log_path):
+    log = log_path.read_text(encoding="utf-8", errors="replace")
+    require("Drawing the shadow_solid chunk pass with " in log
+            and "The shadow_solid pass records its first draw with " in log,
+            "the capture has no solid terrain shadow draw")
+    for piece in ("beacon_core", "beacon_halo"):
+        require(f"The {piece} pass records its first draw with " in log, f"missing camera draw for {piece}")
+        require(f"The shadow_{piece} pass records its first draw with " not in log,
+                f"{piece} was drawn into the shadow map")
+
+
 def beacon_itrp(sets, marker):
     beacon_poses([*sets, marker])
     measurements = {"red": [], "white": []}
@@ -244,9 +255,14 @@ def main():
     parser.add_argument("iris", type=Path)
     parser.add_argument("vitrail", type=Path)
     parser.add_argument("--beam-mask", type=Path, help="Iris beacon diagnostic capture for beacon-itrp")
+    parser.add_argument("--caster-log", type=Path, help="also check shadow casters in the Vitrail beacon-itrp run log")
     args = parser.parse_args()
     if (args.feature == "beacon-itrp") != (args.beam_mask is not None):
         parser.error("beacon-itrp requires --beam-mask; other comparisons use the two capture directories")
+    if args.caster_log:
+        if args.feature != "beacon-itrp":
+            parser.error("--caster-log applies to beacon-itrp")
+        check_beacon_casters(args.caster_log)
     if args.feature == "pbr-reload":
         print(json.dumps(pbr_reload([args.iris, args.vitrail])))
         return
