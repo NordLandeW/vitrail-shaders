@@ -39,6 +39,8 @@ import java.util.function.Supplier;
  */
 public final class GameRender {
 
+	static final int PACK_MC_VERSION = 260200;
+
 	private GameRender() {
 	}
 

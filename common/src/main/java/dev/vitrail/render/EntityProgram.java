@@ -312,6 +312,10 @@ final class EntityProgram extends FamilyProgram {
 		return this.body.prepare(device, null, modelView, bob, null, projection);
 	}
 
+	void foil(GpuTextureView view, GpuSampler sampler) {
+		this.body.foil(view, sampler);
+	}
+
 	/**
 	 * The texture the game was going to draw this piece with, and the sampler it configured for it,
 	 * which for an entity is its own skin rather than an atlas shared with anything.

@@ -2591,7 +2591,7 @@ public final class PackChain {
 		GpuTextureView distantServed = this.distant.served();
 		this.seed.draw(encoder, this.quad, mainView,
 				covered == null ? this.targets.unwritten() : covered, depthView,
-				distantServed == null ? this.targets.unwritten() : distantServed, this.targets);
+				distantServed == null ? this.targets.unwritten() : distantServed, this.fogClear, this.targets);
 	}
 
 	/**

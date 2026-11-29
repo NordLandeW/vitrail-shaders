@@ -299,7 +299,7 @@ public final class ProgramTranslator {
 		}
 
 		for (GlslTranslator.Stage stage : prepared.values()) {
-			stage.makesOverlayColour(varyings);
+			stage.applySharedVaryings(varyings);
 		}
 
 		for (GlslTranslator.Stage stage : prepared.values()) {

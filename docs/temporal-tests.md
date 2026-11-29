@@ -107,6 +107,8 @@ through capture, waits for completion, and writes the render ID to
 
 ### Shadow composites, tessellation, materials and signs
 
+The [item gallery and first-person fixtures](item-rendering-tests.md) cover equipment, item displays, transparencies, item use and Iris pipeline verification.
+
 Build the diagnostic packs with Python and Pillow.
 
 ```console
@@ -137,6 +139,16 @@ python tools/compare_feature_frames.py sign iris/capture vitrail/capture
 python tools/compare_feature_frames.py beacon iris-probe/capture vitrail-probe/capture
 python tools/compare_feature_frames.py beacon-itrp iris-itrp/capture vitrail-itrp/capture --beam-mask iris-probe/capture --caster-log vitrail-itrp/logs/latest.log
 ```
+
+To record the same view with both beams off, clone the powered fixture and apply
+[beacon-off.commands](../tools/temporal-fixture/features/beacon-off.commands).
+It replaces the central iron block below each beacon. Use `-Dfixture.scene=beacon-off`
+for the clone. Recording starts after both beacon block entities are loaded and
+their beam sections are empty. The powered and unpowered fixtures follow the
+same camera path, so the receiver surfaces can also be compared.
+Pass `--unpowered iris-off/capture vitrail-off/capture` to the `beacon-itrp`
+comparison. It measures the change on the rear wall and near stone floor when
+the beams are powered, with the Iris result as the reference for scene noise.
 
 The beacon diagnostic marks fullbright pixels at the block entity render stage.
 Its deferred pass changes the core marker in colortex4. The halo writes a second
@@ -215,6 +227,12 @@ wave or lighting pattern. Visibility still depends on the actual contents and ra
 
 ## Measuring stationary captures
 
+For the Complementary waterline regression, clone a saved pool with the striped shore wall for each renderer. Apply [waterline.commands](../tools/temporal-fixture/features/waterline.commands), set the daytime to 3000 and record two cycles with `-Dfixture.scene=waterline -Dfixture.ground=280 -Dfixture.count=192`. Use uncropped 640x360 frames. The checker measures the reflected stripe contrast, the four surface crossings, and adjacent-frame changes while the camera holds or moves.
+
+```console
+python tools/compare_waterline.py iris-water/capture vitrail-water/capture --sheet waterline.png
+```
+
 With Python, Pillow and NumPy available, put lossless 8-bit RGB or RGBA images
 named `frame_<render ID>.png` in one directory per sequence. Use the same
 two disjoint, top-left-origin rectangles for repeated stationary runs. For example,
@@ -233,3 +251,28 @@ An entirely frozen capture also gives zeros. Verify elapsed render IDs and movin
 water against the original capture. During camera motion, track the same world
 feature or compare event-aligned images at matching poses; a fixed crop measures
 camera motion too. Analyze each side of a resize separately.
+
+## Sky and moon phases
+
+Use the matching `sky-*.commands` setup from the [fixture scenes](../tools/temporal-fixture/features), then record 96 uncropped frames from the same fixed position in each renderer. Pass the expected time and weather with `--state day`, `sunset`, `night` or `rain`. The checker compares the sky and ground separately and verifies the saved world state.
+
+```console
+python tools/sky_compare.py sky iris-day/capture vitrail-day/capture --state day
+python tools/sky_compare.py full-moon iris-full/capture vitrail-full/capture --client-jar minecraft-26.3.jar
+```
+
+Repeat the second comparison with `quarter-moon` and `new-moon`. The game JAR from the captured Minecraft version supplies the reference moon sprites for the texture comparisons.
+
+The night check also measures persistent star positions after subtracting the local sky background
+from the 96-frame median. It reports matches in both directions within one pixel. For BSL v10.1.5,
+apply `sky-bsl-wind.commands` and its matching events and capture 256 frames. The scene includes
+short grass and oak leaves at x=1,200,007.5 and z=−799,999.5. The derived wind probe evaluates the
+pack's own animation at 640 equally spaced times for each row of grass or leaves, at the origin
+and at those distant coordinates. Select the generated `wind-probe.zip` in each renderer and
+capture 96 frames with the fixed `sky-day.commands` camera before running `compare`.
+
+```console
+python tools/sky_wind.py foliage iris-foliage/capture vitrail-foliage/capture
+python tools/sky_wind.py build BSL_v10.1.5.zip wind-probe.zip
+python tools/sky_wind.py compare iris-wind-probe/capture vitrail-wind-probe/capture
+```

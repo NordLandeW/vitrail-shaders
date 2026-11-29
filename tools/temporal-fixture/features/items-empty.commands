@@ -1,0 +1,1 @@
+item replace entity @e[tag=bow_skeleton,limit=1] weapon.mainhand with minecraft:air

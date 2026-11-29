@@ -165,7 +165,7 @@ public final class PackDefines {
 		// The material convention comes from the last stitch rather than from the file, which is the
 		// same answer the reduction and the sampler already run on: a pack told one thing and a
 		// specular map reduced under another would be two conventions in one picture.
-		return new EngineDefines.Environment(EngineDefines.DEFAULT_MC_VERSION, os(), vendor,
+		return new EngineDefines.Environment(GameRender.PACK_MC_VERSION, os(), vendor,
 				renderer, mipmap, DhDepth.present(), biomeIds(), categories(), PbrAtlases.format(),
 				BufferBlending.served(), PrimitiveStages.tessellation);
 	}

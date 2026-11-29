@@ -1,21 +1,31 @@
 package dev.vitrail.render;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.RenderPipelines;
 
 import org.jspecify.annotations.Nullable;
+
+import java.util.Map;
 
 /**
  * The pipelines of the game's own table that Minecraft 26.2 and 26.3 name differently or keep in
  * only one of the two, one method each, so that the tables keyed on them are shared and the
  * difference lives in one file per game.
  * <p>
- * <strong>This is the 26.2 half, and every method answers the constant the engine named before
- * there were two games.</strong> None of them is null here. The 26.3 half beside it under
- * {@code src/mc26.3/} says which ones that game renamed and which it dropped, and a caller treats a
- * null as a row this game has no pipeline for.
+ * A null or empty mapping represents a pipeline or format absent from this version.
  */
 public final class GamePipelines {
+
+	/** Combined foil pipelines and the material pipelines they extend. */
+	static Map<RenderPipeline, RenderPipeline> foilMaterials() {
+		return Map.of();
+	}
+
+	/** Projected compass and clock foil is a separate draw in this version. */
+	public static @Nullable VertexFormat specialFoilFormat() {
+		return null;
+	}
 
 	private GamePipelines() {
 	}

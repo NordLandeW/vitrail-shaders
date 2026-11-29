@@ -1,0 +1,4 @@
+1 fill 1200000 279 -799998 1200014 279 -799986 minecraft:grass_block
+1 fill 1200000 280 -799990 1200014 285 -799990 minecraft:white_concrete
+1 fill 1200002 280 -799995 1200012 280 -799995 minecraft:short_grass
+1 fill 1200002 282 -799993 1200004 282 -799993 minecraft:oak_leaves[persistent=true]

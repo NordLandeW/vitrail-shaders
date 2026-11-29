@@ -273,6 +273,8 @@ final class ColorTargets {
 
 	private TargetSurface black;
 	private TargetSurface white;
+	private TargetSurface sceneClear;
+	private final Vector4f sceneClearColor = new Vector4f(Float.NaN);
 	private TargetSurface grey;
 	private TargetSurface noise;
 	private TargetSurface unwritten;
@@ -963,6 +965,20 @@ final class ColorTargets {
 		return this.unwritten == null ? null : this.unwritten.view();
 	}
 
+	/** Minecraft clears the scene to fog RGB with zero alpha. Match its attachment precision on the GPU. */
+	GpuTextureView sceneClear(CommandEncoder encoder, GpuFormat format, Vector4fc fog) {
+		if (this.sceneClear == null || this.sceneClear.texture().getFormat() != format) {
+			release(this.sceneClear);
+			this.sceneClear = new TargetSurface("Vitrail level clear", format, false, 1, 1);
+			this.sceneClearColor.x = Float.NaN;
+		}
+		if (!this.sceneClearColor.equals(fog.x(), fog.y(), fog.z(), 0.0F)) {
+			this.sceneClearColor.set(fog.x(), fog.y(), fog.z(), 0.0F);
+			clear(encoder, this.sceneClear, this.sceneClearColor);
+		}
+		return this.sceneClear.view();
+	}
+
 	/** White, so a shadow lookup reads the far plane rather than putting the world in shadow. */
 	GpuTextureView white() {
 		return this.white == null ? null : this.white.view();
@@ -1053,6 +1069,7 @@ final class ColorTargets {
 
 		this.black = release(this.black);
 		this.white = release(this.white);
+		this.sceneClear = release(this.sceneClear);
 		this.grey = release(this.grey);
 		this.noise = release(this.noise);
 		this.unwritten = release(this.unwritten);

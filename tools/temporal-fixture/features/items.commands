@@ -1,0 +1,30 @@
+difficulty normal
+gamerule minecraft:spawn_mobs false
+time set 18000
+weather clear
+gamemode spectator AuditPlayer
+tp AuditPlayer 8.5 280 -4.75 0 4
+kill @e[tag=vitrail_fixture]
+fill 1 279 -7 32 279 19 minecraft:smooth_stone
+fill 1 280 -7 32 287 19 minecraft:air
+fill 2 280 4 30 284 4 minecraft:light_gray_concrete
+fill 2 280 16 30 284 16 minecraft:light_gray_concrete
+fill 4 282 -3 12 282 -3 minecraft:light[level=13]
+fill 20 282 -3 28 282 -3 minecraft:light[level=13]
+fill 4 282 9 12 282 9 minecraft:light[level=13]
+fill 20 282 9 28 282 9 minecraft:light[level=13]
+summon minecraft:skeleton 5.5 280 1.5 {Tags:["vitrail_fixture","empty_skeleton"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Invulnerable:1b,Rotation:[180f,0f]}
+summon minecraft:skeleton 8.5 280 1.5 {Tags:["vitrail_fixture","bow_skeleton"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Invulnerable:1b,Rotation:[180f,0f],equipment:{mainhand:{id:"minecraft:bow",count:1}}}
+summon minecraft:skeleton 11.5 280 1.5 {Tags:["vitrail_fixture","left_skeleton"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Invulnerable:1b,LeftHanded:1b,Rotation:[155f,0f],equipment:{mainhand:{id:"minecraft:bow",count:1,components:{"minecraft:enchantment_glint_override":true}}}}
+summon minecraft:zombie 21.5 280 1.5 {Tags:["vitrail_fixture"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Invulnerable:1b,Rotation:[165f,0f],equipment:{mainhand:{id:"minecraft:diamond_sword",count:1},offhand:{id:"minecraft:shield",count:1},chest:{id:"minecraft:iron_chestplate",count:1}}}
+summon minecraft:pillager 24.5 280 1.5 {Tags:["vitrail_fixture"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Invulnerable:1b,Rotation:[180f,0f],equipment:{mainhand:{id:"minecraft:crossbow",count:1}}}
+summon minecraft:armor_stand 27.5 280 1.5 {Tags:["vitrail_fixture"],ShowArms:1b,Invulnerable:1b,Rotation:[160f,0f],equipment:{mainhand:{id:"minecraft:lime_stained_glass",count:1},offhand:{id:"minecraft:torch",count:1},head:{id:"minecraft:diamond_helmet",count:1}}}
+summon minecraft:item 5.5 280.75 13.5 {Tags:["vitrail_fixture"],NoGravity:1b,Invulnerable:1b,Age:-32768s,PickupDelay:32767s,Item:{id:"minecraft:diamond_sword",count:1}}
+summon minecraft:item_display 8.5 281.2 13.5 {Tags:["vitrail_fixture"],item_display:"fixed",item:{id:"minecraft:bow",count:1}}
+setblock 11 281 14 minecraft:smooth_stone
+summon minecraft:item_frame 11 281 13 {Tags:["vitrail_fixture"],block_pos:[I;11,281,13],Facing:2b,Fixed:1b,Item:{id:"minecraft:bow",count:1}}
+setblock 21 280 13 minecraft:chest[facing=north]
+setblock 22 280 13 minecraft:oak_sign[rotation=8]{front_text:{messages:["IRIS","光影","",""],color:"magenta",has_glowing_text:1b}}
+setblock 24 280 13 minecraft:campfire[lit=true]
+setblock 26 280 13 minecraft:cyan_stained_glass
+setblock 27 280 13 minecraft:oak_leaves[persistent=true]

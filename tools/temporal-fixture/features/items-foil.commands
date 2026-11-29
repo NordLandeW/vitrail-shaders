@@ -1,0 +1,6 @@
+kill @e[type=minecraft:item_display,tag=vitrail_fixture]
+kill @e[type=minecraft:item_frame,tag=vitrail_fixture]
+kill @e[type=minecraft:item,tag=vitrail_fixture]
+summon minecraft:item_display 5.5 281.2 13.5 {Tags:["vitrail_fixture"],item_display:"fixed",item:{id:"minecraft:diamond_sword",count:1,components:{"minecraft:enchantment_glint_override":true}}}
+summon minecraft:item_display 8.5 281.2 13.5 {Tags:["vitrail_fixture"],item_display:"fixed",item:{id:"minecraft:clock",count:1,components:{"minecraft:enchantment_glint_override":true}}}
+summon minecraft:item_display 11.5 281.2 13.5 {Tags:["vitrail_fixture"],item_display:"fixed",item:{id:"minecraft:clock",count:1}}

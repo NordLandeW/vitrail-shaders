@@ -54,11 +54,9 @@ import java.util.Optional;
  * bolt of lightning, a name plate, and the hand on the runs that hand it back.
  * <p>
  * <strong>Where the pack wrote nothing the mask carries a value outside zero to one</strong>, which
- * every real depth is in front of, so those pixels take the game's picture through the same
- * comparison and owe no test of their own. That is the whole of why the mask is a depth: the two
- * questions a flag needed - did the pack write here, and has anything moved closer since - are one
- * number and one test, and the depth the pack's geometry left does not have to be copied into an
- * image of its own before the game's features overwrite it.
+ * every real depth is in front of. Those pixels take the game's picture when its depth or colour
+ * differs from the level clear. An untouched level pixel preserves the pack's background, including
+ * sky fragments which blend into it without writing depth or coverage.
  * <p>
  * This is not a fallback and should not be read as one. The first draw buffer of the terrain pass
  * is, by the definition of the OptiFine model, where the world's colour ends up, so it is the one
@@ -120,6 +118,8 @@ final class SceneSeed {
 
 	/** The far terrain's own depth, in DH's volume, which the world's depth knows nothing of. */
 	private static final String DISTANT = "DistantSampler";
+
+	private static final String SCENE_CLEAR = "SceneClearSampler";
 
 	private static final String LABEL = "Vitrail scene seed";
 
@@ -240,6 +240,7 @@ final class SceneSeed {
 			uniform sampler2D CoverageSampler;
 			uniform sampler2D DepthSampler;
 			uniform sampler2D DistantSampler;
+			uniform sampler2D SceneClearSampler;
 
 			in vec2 ofTexCoord;
 
@@ -255,11 +256,14 @@ final class SceneSeed {
 
 				bool farTerrain = texture(DistantSampler, ofTexCoord).r %s;
 				bool gameDrew = live %s;
-				if (farTerrain && !gameDrew) {
+				// A sky program can clip the entire vanilla disc and draw the moon over its
+				// own clear. The untouched level clear in that pixel is not a foreground draw.
+				vec4 scene = texture(InSampler, ofTexCoord);
+				if (!gameDrew && (farTerrain || all(equal(scene, texelFetch(SceneClearSampler, ivec2(0), 0))))) {
 					discard;
 				}
 
-				ofFragData0 = texture(InSampler, ofTexCoord);
+				ofFragData0 = scene;
 			}
 			""", IN_FRONT, REAL, REAL);
 
@@ -331,7 +335,7 @@ final class SceneSeed {
 				.withVertexShader(VERTEX_ID)
 				.withFragmentShader(FRAGMENT_ID)
 				.withBindGroupLayout(BindGroupLayouts.GLOBALS)
-				.withBindGroupLayout(GraphicsApi.samplers(SAMPLER, COVERAGE, DEPTH, DISTANT))
+				.withBindGroupLayout(GraphicsApi.samplers(SAMPLER, COVERAGE, DEPTH, DISTANT, SCENE_CLEAR))
 				.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX)
 				// The format of the target as the pack declared it, not the one of the main
 				// target: setting a pipeline whose colour state disagrees with the attachment
@@ -472,6 +476,7 @@ final class SceneSeed {
 	 * @param distant the far terrain's own depth image, judged the same way: a frame it drew
 	 *                nothing in hands the sentinel image instead, and the cut then reads nothing
 	 *                of the pack's standing there, which is what those frames are
+	 * @param fog     RGB used to clear the game's main colour target this frame
 	 * @param targets where the pack's colour targets are looked up, every frame and never held: a
 	 *                resize replaces the images and keeping one across it draws into a texture that
 	 *                has been closed
@@ -483,7 +488,7 @@ final class SceneSeed {
 	 */
 	boolean draw(CommandEncoder encoder, GpuBuffer quad, GpuTextureView scene,
 			GpuTextureView covered, GpuTextureView live, GpuTextureView distant,
-			ColorTargets targets) {
+			Vector4fc fog, ColorTargets targets) {
 		GpuTextureView into = targets.view(this.seed.target(), this.seed.side());
 		if (quad == null || scene == null || covered == null || live == null || distant == null
 				|| into == null) {
@@ -492,6 +497,7 @@ final class SceneSeed {
 
 		// Loaded rather than cleared: the clears have already run, and the draw no longer covers the
 		// target whole in any case.
+		GpuTextureView clear = targets.sceneClear(encoder, scene.texture().getFormat(), fog);
 		try (RenderPass pass = encoder.createRenderPass(() -> LABEL, into, Optional.empty())) {
 			GraphicsApi.setPipeline(pass, this.pipeline);
 			RenderSystem.bindDefaultUniforms(pass);
@@ -506,6 +512,8 @@ final class SceneSeed {
 			GraphicsApi.bindTexture(pass, COVERAGE, covered,
 					RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
 			GraphicsApi.bindTexture(pass, DEPTH, live,
+					RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+			GraphicsApi.bindTexture(pass, SCENE_CLEAR, clear,
 					RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
 			GraphicsApi.bindTexture(pass, DISTANT, distant,
 					RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));

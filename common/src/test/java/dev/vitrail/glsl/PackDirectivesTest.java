@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import dev.vitrail.pack.model.AlphaTest;
 import dev.vitrail.pack.model.ProgramStage;
+import dev.vitrail.pack.model.RenderStage;
+import dev.vitrail.pack.option.EngineDefines;
+import dev.vitrail.pack.program.TerrainPass;
 import dev.vitrail.pack.source.OpenedPack;
 
 import java.io.IOException;
@@ -22,6 +25,67 @@ class PackDirectivesTest {
 
 	@TempDir
 	Path pack;
+
+	@Test
+	void reportsTheOpaqueGroupWhileDrawingCutoutLightMarkers() {
+		for (TerrainPass pass : List.of(TerrainPass.SOLID, TerrainPass.CUTOUT,
+				TerrainPass.SHADOW_SOLID, TerrainPass.SHADOW_CUTOUT)) {
+			assertEquals(RenderStage.TERRAIN_SOLID, pass.stage());
+		}
+		assertEquals(RenderStage.TERRAIN_TRANSLUCENT, TerrainPass.TRANSLUCENT.stage());
+		assertEquals(RenderStage.TERRAIN_TRANSLUCENT, TerrainPass.SHADOW_TRANSLUCENT.stage());
+	}
+
+	@Test
+	void bindsFoilIndependentlyFromTheItemAtlas() throws IOException {
+		assertFalse(EngineDefines.table(260200).containsKey("IRIS_INLINE_GLINT"));
+		assertTrue(EngineDefines.table(260300).containsKey("IRIS_INLINE_GLINT"));
+		Path shaders = Files.createDirectory(this.pack.resolve("shaders"));
+		Files.writeString(shaders.resolve("gbuffers_entities.vsh"), """
+				#version 430 compatibility
+				out vec2 atlasUV;
+				void main() {
+					atlasUV = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
+					gl_Position = ftransform();
+				}
+				""");
+		Files.writeString(shaders.resolve("gbuffers_entities.fsh"), """
+				#version 430 compatibility
+				uniform sampler2D gtexture;
+				in vec2 atlasUV;
+				void main() {
+					vec3 color = texture(gtexture, atlasUV).rgb;
+					#ifdef IRIS_INLINE_GLINT
+					if (mc_hasGlint()) color += mc_sampleGlint();
+					#endif
+					gl_FragColor = vec4(color, 1.0);
+				}
+				""");
+
+		var before = EngineDefines.machine();
+		EngineDefines.machine(EngineDefines.Environment.of(260300));
+		try (OpenedPack opened = OpenedPack.open(this.pack, Map.of(), "")) {
+			for (VertexInputs inputs : List.of(VertexInputs.ENTITY, VertexInputs.ENTITY_FOIL,
+					VertexInputs.ENTITY_FOIL_SPECIAL)) {
+				var row = new PackProgram.GeometryElement("test", "gbuffers_entities", AlphaTest.OFF, inputs, false);
+				var stages = PackProgram.loadGeometry(opened, "", List.of(row)).get("test").program().stages();
+				String vertex = stages.get(ProgramStage.VERTEX).text();
+				var fragment = stages.get(ProgramStage.FRAGMENT);
+				boolean foil = inputs.inlineFoil();
+				assertTrue(fragment.text().contains("bool mc_hasGlint() { return " + foil));
+				assertEquals(foil, fragment.samplers().stream().anyMatch(u -> u.name().equals(GlslTranslator.FOIL_TEXTURE)));
+				assertEquals(foil, fragment.blockMembers().stream().anyMatch(u -> u.name().equals(LegacyGlsl.GLINT_ALPHA)));
+				if (foil) {
+					String uv = inputs == VertexInputs.ENTITY_FOIL_SPECIAL ? "UV3" : "UV0";
+					assertTrue(vertex.contains(LegacyGlsl.GAME_TEXTURE_MATRIX + " * vec4(" + uv));
+					assertTrue(vertex.contains("mat4(1.0)"), vertex);
+					assertTrue(fragment.text().contains("texture(" + GlslTranslator.FOIL_TEXTURE + ", " + GlslTranslator.FOIL_UV));
+				}
+			}
+		} finally {
+			EngineDefines.machine(before);
+		}
+	}
 
 	@Test
 	void givesASingleBeaconOutputACoverageAttachment() throws IOException {

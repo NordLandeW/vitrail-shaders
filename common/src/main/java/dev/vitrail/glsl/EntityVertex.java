@@ -116,6 +116,10 @@ public final class EntityVertex {
 			Stream.of("Position", "Color", "UV0", "UV1", "UV2", "Normal"), APPENDED.stream())
 			.toList();
 
+	/** The separately projected foil uses its own UV3 before the normal. */
+	public static final List<String> SPECIAL_ATTRIBUTES = Stream.concat(
+			Stream.of("Position", "Color", "UV0", "UV1", "UV2", "UV3", "Normal"), APPENDED.stream()).toList();
+
 	/**
 	 * The ones of {@link VertexPrologue#SYNTHESIZED} this mesh answers for real rather than with a
 	 * constant. What is left of that set is what the log has to call a constant, and
@@ -152,17 +156,13 @@ public final class EntityVertex {
 	 *                    pack that never asks
 	 * @param synthesized the vertex inputs the pack declared for itself and that were taken out of
 	 *                    the body, by name and with the type the pack gave them
-	 * @param fullbright  whether the light map names are answered with {@link #FULL_LIGHT} rather
-	 *                    than out of the element, which is a fact about the PIECE being drawn and not
-	 *                    about the mesh: {@code UV2} is bound and carries a real light map either
-	 *                    way. {@link VertexInputs#ENTITY_FULLBRIGHT} says which pieces and why the
-	 *                    sampler has to follow
+	 * @param inputs the vertex layout and lighting contract of this draw
 	 */
 	public static List<String> prologue(Set<String> used, Map<String, String> synthesized,
-			boolean fullbright) {
+			VertexInputs inputs) {
 		List<String> lines = new ArrayList<>();
 
-		for (String attribute : ATTRIBUTES) {
+		for (String attribute : inputs.elements()) {
 			lines.add("in " + VertexPrologue.elementType(attribute) + " " + attribute + ";");
 		}
 
@@ -170,7 +170,7 @@ public final class EntityVertex {
 		// the piece does with it, and rebind matches by name over the whole format, so a head that
 		// dropped it would move every name after it one location down without a word. Iris keeps it
 		// for the same reason, renaming vaUV2 in both branches (VanillaCoreTransformer.java:115,119).
-		String light = fullbright ? FULL_LIGHT : "vec4(UV2, 0.0, 1.0)";
+		String light = inputs.fullbright() ? FULL_LIGHT : "vec4(UV2, 0.0, 1.0)";
 
 		lines.add("#define of_Vertex vec4(Position, 1.0)");
 		lines.add("#define of_Color Color");

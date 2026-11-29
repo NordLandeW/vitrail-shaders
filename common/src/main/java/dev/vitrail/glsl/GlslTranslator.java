@@ -155,6 +155,11 @@ public final class GlslTranslator {
 	 */
 	static final List<String> ENTITY_IDS = List.copyOf(LegacyGlsl.ENTITY_UNIFORMS.keySet());
 
+	/** Interpolated glint UV, independent of the item atlas UV. */
+	static final String FOIL_UV = "of_FoilUv";
+	/** The game supplies this texture separately for each combined foil draw. */
+	public static final String FOIL_TEXTURE = "of_FoilTexture";
+
 	/**
 	 * The game's own overlay image, sixteen by sixteen, under a name no pack writes.
 	 * <p>
@@ -246,8 +251,7 @@ public final class GlslTranslator {
 	 * a fold to the quarter turn, and an odd polynomial, scores 11 to 14 alongside an exact-sine
 	 * reference. No driver sine is left anywhere in the call.
 	 * <p>
-	 * The goldberg hash {@code fract(sin(dot(p, K)) * 43758.5453)} is not sent through this helper.
-	 * See {@link #HASH}.
+	 * Fractional trigonometric noise keeps the native function. See {@link #fractionalNoise(int)}.
 	 * <p>
 	 * The substitution can be taken off for a measurement, which leaves the driver's own two in
 	 * place and emits neither of these. See {@code reduceTrig} below, which is on wherever nobody
@@ -257,6 +261,9 @@ public final class GlslTranslator {
 
 	/** See {@link #REDUCED_SIN}. */
 	static final String REDUCED_COS = "ofReducedCos";
+
+	/** The pack's dot product accumulated in reference order in fractional noise. */
+	static final String NOISE_DOT = "ofNoiseDot";
 
 	/**
 	 * Whether a pack's {@code sin} and {@code cos} are sent through {@link #REDUCED_SIN} at all.
@@ -306,22 +313,6 @@ public final class GlslTranslator {
 	public static int trigSites() {
 		return TRIG_SITES.get();
 	}
-
-	/**
-	 * What the goldberg hash idiom becomes.
-	 * <p>
-	 * Iris leaves {@code fract(sin(dot(p, K)) * 43758.5453)} as written; the GL driver computes it.
-	 * This backend compiles through shaderc to SPIR-V. Feeding that idiom to {@link #REDUCED_SIN}
-	 * still jumps in game on BSL: a time-only waving pack that keeps the hash skips, and the same
-	 * pack with {@code sin} in place of the hash does not. Complementary never writes the idiom and
-	 * was already smooth. Nested {@code fma} on the reduction does not change that. So the call is
-	 * replaced by a hash of the argument's bits, which is stable from frame to frame and
-	 * uncorrelated from one lattice point to the next.
-	 * <p>
-	 * What it costs the image is a different noise field, not Iris's gusts. The interpolation
-	 * around the lattice, and the amplitude the pack asked for, stay the pack's.
-	 */
-	static final String HASH = "ofHash";
 
 	/** The depth at the centre of the screen, which is accumulated in a texel rather than in a value. */
 	private static final String CENTER_DEPTH = "centerDepthSmooth";
@@ -599,9 +590,6 @@ public final class GlslTranslator {
 	 */
 	private int trigSites;
 
-	/** Goldberg hash idioms rewritten onto {@link #HASH} instead of through a sine. */
-	private int hashCalls;
-
 	/** The float packing builtins this unit's calls were sent to {@link PackBuiltins} from. */
 	private final Set<String> packBuiltinCalls = new HashSet<>();
 
@@ -868,11 +856,6 @@ public final class GlslTranslator {
 		flattenInterfaceBlocks();
 		hideAbsentExtensionMacros();
 		rewriteIdentifiers();
-		// After the identifiers, because the goldberg idiom's sine has become ofReducedSin by then
-		// and that is one of the two names the site is recognised under, the other being the plain
-		// sin that reduceTrig off leaves standing. Taking it earlier would leave the sine standing
-		// and the helper below would wrap a call this pass was about to erase.
-		rewriteGoldbergHash();
 		// After the identifiers and before the depth, and both halves of that matter: the legacy
 		// spellings have to have become texture() before a lookup can be recognised, and what comes
 		// out of here is a call under a name of ours that the depth pass will not look at twice.
@@ -919,8 +902,12 @@ public final class GlslTranslator {
 		collectVaryings();
 
 		this.used = usedNames();
+		if (this.inputs.inlineFoil() && this.engineDefines.containsKey("IRIS_INLINE_GLINT")
+				&& this.used.contains("mc_sampleGlint")) {
+			this.samplers.put(FOIL_TEXTURE, SAMPLER_2D + " " + FOIL_TEXTURE);
+		}
 		this.declaredAfter = declaredUnderAType();
-		// Once per unit and only here, after the goldberg rewrite has taken its own sites back off.
+		// Publish the site count once per translated unit.
 		// The families translate on a worker while the chain is already read, so a counter each of
 		// them walked up and down itself would be read mid-flight; one addition at the end of a
 		// unit is the whole of what crosses a thread.
@@ -1012,6 +999,9 @@ public final class GlslTranslator {
 			// Asked of the mesh and of the body together. A pack that declares the name and never
 			// reads it is left alone, where Iris hands the varying over regardless: the two draw the
 			// same picture, and declaring nothing is the one that cannot shift a location.
+			if (this.translator.samplers.containsKey(FOIL_TEXTURE)) {
+				named.add(FOIL_UV);
+			}
 			if (this.translator.inputs.overlay()) {
 				if (this.translator.used.contains(ENTITY_COLOR)) {
 					named.add(ENTITY_COLOR);
@@ -1048,7 +1038,10 @@ public final class GlslTranslator {
 		 * refused by the game's own pairing, the fragment stage declaring a colour the stage before
 		 * it never wrote, rather than drawn without it.
 		 */
-		public void makesOverlayColour(Set<String> varyings) {
+		public void applySharedVaryings(Set<String> varyings) {
+			if (this.translator.stage == ProgramStage.VERTEX && varyings.contains(FOIL_UV)) {
+				this.translator.gameTextureMatrix++;
+			}
 			if (this.translator.entityWrapped && varyings.contains(ENTITY_COLOR)) {
 				this.translator.makesOverlayColour = true;
 				this.translator.samplers.put(OVERLAY, SAMPLER_2D + " " + OVERLAY);
@@ -1251,7 +1244,8 @@ public final class GlslTranslator {
 		// gbuffers_textured serves a glint under this constant and a sky pass under another. Each
 		// stage adds what it names and the union hands both to both, the block being the program's
 		// rather than the stage's.
-		if (this.inputs == VertexInputs.GLINT && this.used.contains("of_Color")) {
+		if ((this.inputs == VertexInputs.GLINT && this.used.contains("of_Color"))
+				|| this.samplers.containsKey(FOIL_TEXTURE)) {
 			block.add(TranslatedUnit.Uniform.of(LegacyGlsl.GLINT_ALPHA,
 					"float " + LegacyGlsl.GLINT_ALPHA));
 		}
@@ -2523,7 +2517,11 @@ public final class GlslTranslator {
 			// on. With the switch off nothing is replaced and the token falls through to the
 			// readings below, exactly as any other name the pack calls does.
 			if ((name.equals("sin") || name.equals("cos")) && this.tokens.callOpener(index) >= 0
-					&& !this.declaredNames.contains(name)) {
+					&& !packOwnsBuiltin(index)) {
+				if (fractionalNoise(index)) {
+					preserveNoiseDot(index);
+					continue;
+				}
 				this.trigSites++;
 				if (reduceTrig) {
 					this.tokens.replace(index, name.equals("sin") ? REDUCED_SIN : REDUCED_COS);
@@ -2595,168 +2593,39 @@ public final class GlslTranslator {
 		this.tokens.insertClosings(closings);
 	}
 
-	/**
-	 * Replaces {@code fract(sin(dot(p, K)) * 43758.5453)} with a hash of {@code p}'s bits.
-	 * <p>
-	 * The constant is the fingerprint. Packs copy this one number into a hash they mean as white
-	 * noise on a lattice; a sine that then fails is not a sine they asked to see, and feeding it
-	 * to {@link #REDUCED_SIN} still skips in game. The first argument of {@code dot} is the lattice
-	 * point (or the continuous coordinate, for the same idiom on stars and puddles). The second
-	 * argument is thrown away: it exists only to mix those two channels into the sine.
-	 * <p>
-	 * Only while that second argument is a literal. Body Camera writes the frame time into it,
-	 * {@code vec2(12.9898, 78.233 * frameTimeCounter)}, and means its film grain to move: a hash of
-	 * the first argument alone would freeze it. Such a call is not the lattice idiom and keeps its
-	 * sine.
-	 */
-	private void rewriteGoldbergHash() {
-		for (int index = 0; index < this.tokens.size(); index++) {
-			Token token = this.tokens.get(index);
-			if (!token.identifier("fract") || token.directive() != null) {
-				continue;
-			}
-
-			int fractOpen = this.tokens.callOpener(index);
-			int sine = fractOpen < 0 ? -1 : this.tokens.significantAfter(fractOpen);
-			if (sine < 0 || !goldbergSine(this.tokens.get(sine))) {
-				continue;
-			}
-
-			int sineOpen = this.tokens.callOpener(sine);
-			int dot = sineOpen < 0 ? -1 : this.tokens.significantAfter(sineOpen);
-			if (dot < 0 || !this.tokens.get(dot).identifier("dot")) {
-				continue;
-			}
-
-			int dotOpen = this.tokens.callOpener(dot);
-			int dotClose = this.tokens.matchingBracket(dotOpen);
-			int comma = firstCallComma(dotOpen);
-			int argStart = dotOpen < 0 ? -1 : this.tokens.significantAfter(dotOpen);
-			int argEnd = comma < 0 ? -1 : this.tokens.significantBefore(comma);
-			int sineClose = this.tokens.matchingBracket(sineOpen);
-			int times = sineClose < 0 ? -1 : this.tokens.significantAfter(sineClose);
-			int scale = times < 0 ? -1 : this.tokens.significantAfter(times);
-			int fractClose = this.tokens.matchingBracket(fractOpen);
-			if (argStart < 0 || argEnd < argStart || times < 0 || scale < 0 || fractClose < 0
-					|| !this.tokens.get(times).operator("*")
-					|| !goldbergScale(this.tokens.get(scale))
-					|| !literalVector(comma + 1, dotClose - 1)) {
-				continue;
-			}
-
-			int afterScale = this.tokens.significantAfter(scale);
-			if (afterScale != fractClose) {
-				continue;
-			}
-
-			boolean reduced = this.tokens.get(sine).identifier(REDUCED_SIN);
-			String argument = tokenText(argStart, argEnd);
-			this.tokens.blankRange(index, fractClose);
-			this.tokens.inject(index, HASH + "(" + argument + ")");
-			// Off both counts, and the site comes off whichever name its sine still went under: the
-			// idiom is erased here, so it is not a call either helper was ever going to take.
-			if (this.trigSites > 0) {
-				this.trigSites--;
-			}
-
-			if (reduced && this.trigCalls > 0) {
-				this.trigCalls--;
-			}
-
-			this.hashCalls++;
-		}
-	}
-
-	private boolean goldbergSine(Token token) {
-		// The plain arm carries BOTH exclusions the substitution itself applies, the pack macro
-		// one included: a pack that defines sin for itself keeps its idiom whatever the switch
-		// says, exactly as it kept it before the switch existed.
-		return token.identifier(REDUCED_SIN)
-				|| (token.identifier("sin") && !this.declaredNames.contains("sin")
-						&& !this.packMacros.contains("sin"));
-	}
-
-	/**
-	 * Whether the tokens in this range spell a vector of numbers and nothing else, such as
-	 * {@code vec2(12.9898, 4.1414)}. A name in there is a value that moves.
-	 */
-	private boolean literalVector(int start, int end) {
-		boolean number = false;
-		for (int at = start; at <= end; at++) {
-			Token token = this.tokens.get(at);
-			if (token.trivia() || token.kind() == Kind.NEWLINE) {
-				continue;
-			}
-
-			if (token.kind() == Kind.NUMBER) {
-				number = true;
-			} else if (token.kind() == Kind.IDENTIFIER) {
-				if (!token.identifier("vec2") && !token.identifier("vec3") && !token.identifier("vec4")) {
-					return false;
-				}
-			} else if (!token.operator("(") && !token.operator(")") && !token.operator(",")
-					&& !token.operator("-") && !token.operator("+")) {
-				return false;
-			}
-		}
-
-		return number;
-	}
-
-	/**
-	 * The goldberg scale is this one number, copied through the corpus. Anything else multiplied
-	 * by a sine is a sine the pack meant to keep.
-	 */
-	private static boolean goldbergScale(Token token) {
-		if (token.kind() != Kind.NUMBER) {
+	/** A pack's fract(sin(x) * scale) noise magnifies the low bits of the native result. */
+	private boolean fractionalNoise(int trig) {
+		int outerOpen = this.tokens.significantBefore(trig);
+		if (outerOpen < 0 || !this.tokens.get(outerOpen).operator("(")) {
 			return false;
 		}
-
-		String text = token.text();
-		if (text.endsWith("f") || text.endsWith("F")) {
-			text = text.substring(0, text.length() - 1);
-		}
-
-		try {
-			return Math.abs(Double.parseDouble(text) - 43758.5453) < 2.0;
-		} catch (NumberFormatException ignored) {
+		int outerName = this.tokens.significantBefore(outerOpen);
+		if (outerName < 0 || !this.tokens.get(outerName).identifier("fract") || packOwnsBuiltin(outerName)) {
 			return false;
 		}
+		int close = this.tokens.matchingBracket(this.tokens.callOpener(trig));
+		int next = close < 0 ? -1 : this.tokens.significantAfter(close);
+		return next >= 0 && this.tokens.get(next).operator("*");
 	}
 
-	/** The comma that separates the first argument of the call that opens here, or -1. */
-	private int firstCallComma(int open) {
-		int close = this.tokens.matchingBracket(open);
-		if (open < 0 || close < 0) {
-			return -1;
-		}
-
-		int depth = 0;
-		for (int scan = open; scan < close; scan++) {
-			Token inner = this.tokens.get(scan);
-			if (inner.kind() != Kind.OPERATOR) {
-				continue;
-			}
-
-			if (inner.operator("(") || inner.operator("[") || inner.operator("{")) {
-				depth++;
-			} else if (inner.operator(")") || inner.operator("]") || inner.operator("}")) {
-				depth--;
-			} else if (inner.operator(",") && depth == 1) {
-				return scan;
-			}
-		}
-
-		return -1;
+	private boolean packOwnsBuiltin(int index) {
+		String name = this.tokens.get(index).text();
+		return this.declaredNames.contains(name) || this.packMacros.contains(name)
+				|| this.macroParameterTokens.contains(index);
 	}
 
-	private String tokenText(int start, int end) {
-		StringBuilder text = new StringBuilder();
-		for (int at = start; at <= end; at++) {
-			text.append(this.tokens.get(at).text());
+	/** The small input offsets used for adjacent samples must round before the dot product. */
+	private void preserveNoiseDot(int trig) {
+		int open = this.tokens.callOpener(trig);
+		int dot = this.tokens.significantAfter(open);
+		if (dot < 0 || !this.tokens.get(dot).identifier("dot") || packOwnsBuiltin(dot)) {
+			return;
 		}
-
-		return text.toString();
+		int dotOpen = this.tokens.callOpener(dot);
+		int dotClose = dotOpen < 0 ? -1 : this.tokens.matchingBracket(dotOpen);
+		if (dotClose >= 0 && this.tokens.significantAfter(dotClose) == this.tokens.matchingBracket(open)) {
+			this.tokens.replace(dot, NOISE_DOT);
+		}
 	}
 
 	/**
@@ -2801,12 +2670,14 @@ public final class GlslTranslator {
 			return false;
 		}
 
-		this.tokens.inject(index, LegacyGlsl.GAME_TEXTURE_MATRIX);
+		this.tokens.inject(index, this.inputs.inlineFoil() ? "mat4(1.0)" : LegacyGlsl.GAME_TEXTURE_MATRIX);
 		this.tokens.blank(open);
 		this.tokens.blank(unit);
 		this.tokens.blank(close);
-		this.injectedNames.add(LegacyGlsl.GAME_TEXTURE_MATRIX);
-		this.gameTextureMatrix++;
+		if (!this.inputs.inlineFoil()) {
+			this.injectedNames.add(LegacyGlsl.GAME_TEXTURE_MATRIX);
+			this.gameTextureMatrix++;
+		}
 
 		return true;
 	}
@@ -5860,7 +5731,7 @@ public final class GlslTranslator {
 				this.synthesized,
 				this.volumes.read(), this.packOutputs, this.maxFragmentOutput, this.owedOutputs,
 				this.splits, this.gameTextureMatrix,
-				this.gameModelView, this.softRewrites, this.trigCalls, this.hashCalls,
+				this.gameModelView, this.softRewrites, this.trigCalls,
 				this.packBuiltinCalls, this.mainWrapped, this.depthEpilogue, this.terrainPrologue,
 				this.distantPrologue, this.entityWrapped, this.linesWrapped, this.alphaEpilogue, this.covers,
 				wrapsFragment(), this.ordered, this.namesFragDepth, this.makesOverlayColour,
@@ -5917,6 +5788,9 @@ public final class GlslTranslator {
 		}
 
 		Set<String> sampled = new LinkedHashSet<>();
+		if (this.samplers.containsKey(FOIL_TEXTURE)) {
+			sampled.add(FOIL_TEXTURE);
+		}
 		for (int index = 0; index < this.tokens.size(); index++) {
 			if (declared[index]) {
 				continue;

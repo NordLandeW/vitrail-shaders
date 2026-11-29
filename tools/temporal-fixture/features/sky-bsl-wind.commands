@@ -1,0 +1,5 @@
+gamemode spectator AuditPlayer
+weather clear
+time set 6000
+forceload add 1199999 -800001 1200016 -799983
+tp AuditPlayer 1200007.5 280 -799999.5 0 5

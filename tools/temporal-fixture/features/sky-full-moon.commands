@@ -1,0 +1,3 @@
+gamemode spectator AuditPlayer
+time set 18000
+tp AuditPlayer 15.75 280 -4.5 0 -55

@@ -3,11 +3,15 @@ package dev.vitrail.render;
 import dev.vitrail.Vitrail;
 import dev.vitrail.mixin.game.RenderPipelinesAccessor;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
 
 import org.jspecify.annotations.Nullable;
+
+import java.util.Map;
 
 /**
  * The pipelines of the game's own table that Minecraft 26.2 and 26.3 name differently or keep in
@@ -35,6 +39,22 @@ public final class GamePipelines {
 
 	/** The weather that writes depth, built at the first question. */
 	private static @Nullable RenderPipeline weatherDepthWrite;
+
+	/** Combined foil pipelines and the material pipelines they extend. */
+	static Map<RenderPipeline, RenderPipeline> foilMaterials() {
+		return Map.of(
+				RenderPipelines.ITEM_CUTOUT_GLINT, RenderPipelines.ITEM_CUTOUT,
+				RenderPipelines.ITEM_TRANSLUCENT_GLINT, RenderPipelines.ITEM_TRANSLUCENT,
+				RenderPipelines.ITEM_CUTOUT_GLINT_SPECIAL, RenderPipelines.ITEM_CUTOUT,
+				RenderPipelines.ITEM_TRANSLUCENT_GLINT_SPECIAL, RenderPipelines.ITEM_TRANSLUCENT,
+				RenderPipelines.ARMOR_CUTOUT_NO_CULL_GLINT, RenderPipelines.ARMOR_CUTOUT_NO_CULL,
+				RenderPipelines.ENTITY_SOLID_GLINT, RenderPipelines.ENTITY_SOLID);
+	}
+
+	/** The game stores projected compass and clock foil coordinates in UV3. */
+	public static @Nullable VertexFormat specialFoilFormat() {
+		return DefaultVertexFormat.ENTITY_GLINT_SPECIAL;
+	}
 
 	private GamePipelines() {
 	}

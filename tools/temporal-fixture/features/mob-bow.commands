@@ -1,0 +1,14 @@
+difficulty normal
+gamerule minecraft:spawn_mobs false
+time set 18000
+weather clear
+gamemode spectator AuditPlayer
+kill @e[tag=vitrail_fixture]
+fill 3 279 -14 14 279 6 minecraft:smooth_stone
+fill 3 280 -14 14 286 6 minecraft:air
+fill 3 280 4 14 284 4 minecraft:light_gray_concrete
+setblock 6 281 0 minecraft:lantern
+setblock 11 281 0 minecraft:lantern
+tp AuditPlayer 8.5 280 -0.9 0 12
+summon minecraft:skeleton 8.5 280 1.5 {Tags:["vitrail_fixture"],NoAI:1b,Silent:1b,PersistenceRequired:1b,Invulnerable:1b,Rotation:[180f,0f],equipment:{mainhand:{id:"minecraft:bow",count:1}}}
+summon minecraft:armor_stand 8.5 280 -12.5 {Tags:["vitrail_fixture"],NoGravity:1b,Invulnerable:1b}

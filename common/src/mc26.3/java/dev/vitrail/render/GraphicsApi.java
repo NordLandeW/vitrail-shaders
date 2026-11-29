@@ -519,7 +519,7 @@ public final class GraphicsApi {
 
 		for (VertexFormat format : ((RenderPipelineAccessor) pipeline).vitrail$declaredFormats()) {
 			@SuppressWarnings("ReferenceEquality")
-			boolean entity = format == DefaultVertexFormat.ENTITY;
+			boolean entity = format == DefaultVertexFormat.ENTITY || format == GamePipelines.specialFoilFormat();
 			if (entity) {
 				return true;
 			}

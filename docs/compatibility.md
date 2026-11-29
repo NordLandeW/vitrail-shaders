@@ -359,39 +359,31 @@ mask in falls back on the game's target, and there its own first draw buffer has
 seed paints, or the game keeps its shader for that half rather than carry the pack's albedo into a
 target it never asked for.
 
-## The waving grass jumps
+## Procedural stars and waving foliage
 
-**A jump in the sway, not a tremble in the pixels.** Under BSL, grass and leaves used to skip
-forward or snap back while the camera stood still. That was this engine's goldberg hash under
-SPIR-V, not the pack: the reference never jumped, and Complementary was already smooth here because
-it never writes the idiom. The hash is rewritten now. Reading a remaining jump as a shimmer still
-sends you to the pack's temporal anti-aliasing, which has nothing to do with it: giving another
-pack BSL's exact jitter table, index and amplitude leaves that pack smooth.
+BSL v10.1.5 uses `fract(sin(dot(pos, vec2(12.9898, 4.1414))) * 43758.5453)` to
+generate values at the corners of its wind lattice. Complementary Unbound r5.9.3 uses a similar
+expression with a different multiplier to place stars. Both shader packs depend on the actual
+values of the expression. On a fixed night sky, the old integer hash displaced every measured
+Complementary star relative to Iris on both supported Minecraft versions. With the corrected
+dot, every persistent Iris star pixel had a matching Vitrail pixel within one pixel over the
+96-frame median image. The reverse match was 99.2% on both versions.
 
-**Some of what looks like the defect is BSL's own wave.** Its interpolation has a zero derivative at
-every lattice crossing, roughly once a second, so the foliage can sit nearly still for a couple of
-dozen frames, at irregular intervals, entirely by design. Those stillnesses are in the pack and are
-there under any implementation. What is worth reporting is a jump on top of them.
+Vitrail keeps the pack's native sine or cosine, both dot operands and the scale. The first
+component product rounds to fp32, and the remaining products accumulate in order with explicit
+fused multiply-adds. This matches the reference driver on the sampled hash inputs. It also keeps
+the Vulkan compiler from folding an offset into the dot weights, which could give a shared wind
+lattice corner different values in neighbouring cells. Other trigonometric calls use the existing
+argument reduction.
 
-**The goldberg hash is rewritten.** BSL (and any pack that copies
-`fract(sin(dot(p, K)) * 43758.5453)` with a constant `K`) hashes with a sine of a huge argument. Iris leaves that as
-written and the GL driver computes it. This backend compiles through shaderc to SPIR-V; the same
-idiom, even after a Cody-Waite reduction, still skips in game. A time-only waving pack that keeps
-the hash jumps here and is smooth on the reference; the same pack with `sin` in place of the hash
-is smooth on both. Complementary never writes the idiom and was already smooth here.
-
-So the call becomes a hash of the argument's bits. The interpolation around the lattice, and the
-amplitude the pack asked for, stay the pack's. The gusts are not Iris's field.
-
-**None of these is the cause of a jump that remains:** the frame rate, capped or free running; the
-clock this engine hands the pack, which advances once per presented frame, never repeats and never
-goes backwards; the rounding of that clock to the millisecond; the world position, which cancels
-exactly against the camera position; the write into the terrain's uniform block; and the moment a
-frame is handed to the swapchain against the moment its content is dated.
-
-A report about a jump that remains is only useful if it carries something none of those explain:
-another pack that still does it, a machine or a driver where it stops, or a setting that changes
-its rhythm.
+BSL smoothly interpolates four noise samples for its foliage. On an RTX 5080 the corrected
+wind field differed from Iris by at most one 8-bit output level across 640 times and 360 rows
+of grass and leaf samples at two locations. The largest step in 1/60 second was 9 levels near
+the origin and 12 at x=1,200,000 and z=−800,000 on both renderers. The unprotected Vulkan dot
+produced steps of 225 and 235 respectively. In 256 frames of the unmodified BSL pack at the
+distant site, the largest adjacent-frame luminance change at the grass region's 95th percentile
+was 7 levels on both renderers. The oak leaves measured 4 levels on Iris and 4.75 on Vitrail.
+The [temporal test guide](temporal-tests.md#sky-and-moon-phases) describes both fixtures.
 
 ## The sky goes flat
 

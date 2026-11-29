@@ -165,6 +165,9 @@ public final class EngineDefines {
 		Map<String, String> defines = new LinkedHashMap<>();
 
 		defines.put("MC_VERSION", Integer.toString(environment.mcVersion()));
+		if (environment.mcVersion() >= 260300) {
+			defines.put("IRIS_INLINE_GLINT", "");
+		}
 		defines.put("IRIS_VERSION", Integer.toString(IRIS_VERSION));
 		defines.put("MC_GL_VERSION", "460");
 		defines.put("MC_GLSL_VERSION", "460");

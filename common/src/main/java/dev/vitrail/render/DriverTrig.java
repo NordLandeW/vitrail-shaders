@@ -10,13 +10,14 @@ import java.nio.file.Path;
  * Whether a pack's {@code sin} and {@code cos} are left to the driver instead of going through the
  * translation's own reduced-argument helpers.
  * <p>
- * <strong>It exists so that a cost can be MEASURED rather than assumed.</strong> Every call to
- * either builtin, in every program of every pack, is replaced at load time by an odd polynomial
+ * <strong>It exists so that a cost can be MEASURED rather than assumed.</strong> Eligible calls to
+ * either builtin are replaced at load time by an odd polynomial
  * behind a two constant argument reduction, and the replacement never looks at the argument: one
  * pack of the corpus writes a hundred and thirty six of them in its text, and the shared includes
  * multiply that by every stage that pulls them in. The reason written down for it concerns large
  * arguments, where a single fp32 two-pi sheds the low bits a pack fed whole world coordinates
- * depends on. What the substitution costs a frame has never been read off anything.
+ * depends on. Fractional noise keeps the native sine or cosine because its shader consumes the
+ * low bits directly.
  * <p>
  * It cannot be read off two jars either. A frame rate taken on one build and set beside a frame
  * rate taken on another carries the whole difference between the two runs, and the one variable
@@ -76,7 +77,7 @@ public final class DriverTrig {
 			return;
 		}
 
-		Vitrail.logger().info("Every sin and cos of this pack goes through the engine's own "
+		Vitrail.logger().info("Eligible sin and cos calls in this pack use the engine's own "
 				+ "reduced-argument helper, over {} call sites, which is the default. vitrail/{} "
 				+ "would leave the driver's own two in place, and this line is said either way so "
 				+ "that a reading can name the state it was taken under", sites, ARM_FILE);

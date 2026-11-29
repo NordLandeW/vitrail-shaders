@@ -1,0 +1,2 @@
+item replace entity AuditPlayer weapon.mainhand with minecraft:iron_sword
+item replace entity AuditPlayer weapon.offhand with minecraft:shield

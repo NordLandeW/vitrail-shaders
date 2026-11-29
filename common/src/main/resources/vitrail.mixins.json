@@ -42,6 +42,7 @@
 		"HudCompileIconMixin",
 		"ItemFeatureRendererMixin",
 		"ItemModelResolverMixin",
+		"ItemStackFoilMixin",
 		"ItemStackRenderStateMixin",
 		"ItemSubmitMixin",
 		"LevelExtractorMixin",

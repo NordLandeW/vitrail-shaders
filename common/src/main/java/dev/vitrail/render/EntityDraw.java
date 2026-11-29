@@ -378,6 +378,10 @@ public final class EntityDraw extends FamilyDraw {
 		 * at all.
 		 */
 		VertexFormat format() {
+			if (FOIL_MATERIALS.containsKey(this.pipeline) && specialFoil(this.pipeline)) {
+				return EntityMesh.specialFoilFormat();
+			}
+
 			if (glint()) {
 				return DefaultVertexFormat.POSITION_TEX;
 			}
@@ -449,6 +453,9 @@ public final class EntityDraw extends FamilyDraw {
 				return VertexInputs.GLYPH;
 			}
 
+			if (FOIL_MATERIALS.containsKey(this.pipeline)) {
+				return specialFoil(this.pipeline) ? VertexInputs.ENTITY_FOIL_SPECIAL : VertexInputs.ENTITY_FOIL;
+			}
 			return this.fullbright ? VertexInputs.ENTITY_FULLBRIGHT : VertexInputs.ENTITY;
 		}
 
@@ -832,6 +839,9 @@ public final class EntityDraw extends FamilyDraw {
 			.filter(Objects::nonNull)
 			.collect(Collectors.toUnmodifiableSet());
 
+	/** The 26.3 combined variants share a location with their unenchanted material. */
+	private static final Map<RenderPipeline, RenderPipeline> FOIL_MATERIALS = GamePipelines.foilMaterials();
+
 	/**
 	 * Every pipeline whose draws walk the entity program names, in the two runs the game sorts its
 	 * own submissions into.
@@ -947,6 +957,12 @@ public final class EntityDraw extends FamilyDraw {
 		// blending one. Nothing here has to be told that twice: the side is read off the pipeline,
 		// which blends, and the name is what the row says.
 		put(new Element(RenderPipelines.ENERGY_SWIRL, "energy_swirl", ENTITIES, CUTOUT));
+
+		FOIL_MATERIALS.forEach((foil, material) -> {
+			Element base = ELEMENTS.get(material);
+			String suffix = specialFoil(foil) ? "_foil_special" : "_foil";
+			put(new Element(foil, base.element() + suffix, base.program(), base.alphaTest()));
+		});
 
 		// The text, still in the blending run and drawn among the game's translucent features with
 		// the six above it: the see-through name plates, the name plates and the texts are the
@@ -1260,6 +1276,10 @@ public final class EntityDraw extends FamilyDraw {
 							RenderStage.ENTITIES, false);
 				})
 				.forEach(element -> SHADOW_ELEMENTS.put(element.pipeline(), element));
+	}
+
+	private static boolean specialFoil(RenderPipeline pipeline) {
+		return pipeline.getVertexFormatBinding(0).getElement("UV3") != null;
 	}
 
 	private static void put(Element element) {
@@ -2106,11 +2126,15 @@ public final class EntityDraw extends FamilyDraw {
 		// A grayscale font sheet is handed over swizzled, which is the one place this door does not
 		// bind the game's own view: the sheet holds one channel and a pack has no IS_GRAYSCALE line
 		// to make four of it. GlyphIntensity says what it costs and where Iris does the same.
-		PreparedRenderType.Texture texture = image(prepared);
+		PreparedRenderType.Texture texture = image(prepared, TEXTURE);
 		program.texture(texture == null ? null
 				: element.intensity() ? GlyphIntensity.view(texture.textureView())
 						: texture.textureView(),
 				texture == null ? null : texture.sampler());
+		if (FOIL_MATERIALS.containsKey(element.pipeline())) {
+			PreparedRenderType.Texture foil = image(prepared, "GlintSampler");
+			program.foil(foil == null ? null : foil.textureView(), foil == null ? null : foil.sampler());
+		}
 
 		GraphicsApi.setPipeline(this.open, this.bound);
 		scissor(prepared.scissorState());
@@ -2359,9 +2383,9 @@ public final class EntityDraw extends FamilyDraw {
 	}
 
 	/** The image the game was going to draw this piece with, or null where it binds none. */
-	private static PreparedRenderType.Texture image(PreparedRenderType prepared) {
+	private static PreparedRenderType.Texture image(PreparedRenderType prepared, String name) {
 		for (PreparedRenderType.Texture texture : prepared.textures()) {
-			if (TEXTURE.equals(texture.name())) {
+			if (name.equals(texture.name())) {
 				return texture;
 			}
 		}

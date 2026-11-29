@@ -1,0 +1,12 @@
+difficulty peaceful
+gamerule minecraft:spawn_mobs false
+gamemode creative AuditPlayer
+time set 6000
+weather clear
+fill 6 279 -7 25 279 12 minecraft:smooth_stone
+fill 6 280 4 25 288 4 minecraft:gray_concrete
+setblock 12 280 2 minecraft:lantern
+setblock 19 280 2 minecraft:cyan_stained_glass
+tp AuditPlayer 15.5 280 -4.75 0 4
+item replace entity AuditPlayer weapon.mainhand with minecraft:bow
+item replace entity AuditPlayer weapon.offhand with minecraft:air

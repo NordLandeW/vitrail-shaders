@@ -73,6 +73,12 @@ public enum VertexInputs {
 	 */
 	ENTITY_FULLBRIGHT,
 
+	/** A combined item or armor draw sampling its foil at transformed UV0. */
+	ENTITY_FOIL,
+
+	/** A compass or clock supplies a separately projected UV3 for its foil. */
+	ENTITY_FOIL_SPECIAL,
+
 	/**
 	 * The game's own particle mesh: the four elements of {@code DefaultVertexFormat.PARTICLE}, out of
 	 * which the names a pack reads are made. Two families bind it, the quad particles and the
@@ -170,6 +176,10 @@ public enum VertexInputs {
 		return this == TERRAIN || this == TERRAIN_SEPARATE_AO;
 	}
 
+	public boolean inlineFoil() {
+		return this == ENTITY_FOIL || this == ENTITY_FOIL_SPECIAL;
+	}
+
 	/**
 	 * Whether the vertex colour comes from this engine's own element rather than from Sodium's
 	 * word, which is a pack's {@code separateAo} and nothing else.
@@ -211,7 +221,7 @@ public enum VertexInputs {
 	 * contract, and what it changes is {@code UV2} rather than {@code UV1}.
 	 */
 	public boolean overlay() {
-		return this == ENTITY || this == ENTITY_FULLBRIGHT;
+		return this == ENTITY || this == ENTITY_FULLBRIGHT || inlineFoil();
 	}
 
 	/**
@@ -239,7 +249,8 @@ public enum VertexInputs {
 		return switch (this) {
 			case FULLSCREEN -> LegacyGlsl.FULLSCREEN_ELEMENTS;
 			case TERRAIN, TERRAIN_SEPARATE_AO -> SodiumVertex.ATTRIBUTES;
-			case ENTITY, ENTITY_FULLBRIGHT -> EntityVertex.ATTRIBUTES;
+			case ENTITY, ENTITY_FULLBRIGHT, ENTITY_FOIL -> EntityVertex.ATTRIBUTES;
+			case ENTITY_FOIL_SPECIAL -> EntityVertex.SPECIAL_ATTRIBUTES;
 			case GLINT -> GlintVertex.ATTRIBUTES;
 			case CRUMBLING -> CrumblingVertex.ATTRIBUTES;
 			case MOVING_BLOCK, BEACON_BEAM -> MovingBlockVertex.ATTRIBUTES;

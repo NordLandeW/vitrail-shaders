@@ -104,7 +104,9 @@ public final class EntityMesh {
 	 * state, and Sodium hands every format a global id at construction
 	 * ({@code mixin/core/render/VertexFormatMixin}), which its serializer registry keys its cache on.
 	 */
-	private static final VertexFormat FORMAT = extend();
+	private static final VertexFormat FORMAT = extend(DefaultVertexFormat.ENTITY);
+	private static final VertexFormat SPECIAL_FOIL_FORMAT = GamePipelines.specialFoilFormat() == null
+			? FORMAT : extend(GamePipelines.specialFoilFormat());
 
 	/**
 	 * The mesh a moving block is built from while the entity mesh carries, which is Iris's terrain
@@ -162,6 +164,11 @@ public final class EntityMesh {
 		return FORMAT;
 	}
 
+	/** The extended 26.3 item format retaining its projected foil UV. */
+	public static VertexFormat specialFoilFormat() {
+		return SPECIAL_FOIL_FORMAT;
+	}
+
 	/**
 	 * The extended format of a moving block, whether or not it is in force, for the reason
 	 * {@link #format()} is handed out that way.
@@ -186,6 +193,9 @@ public final class EntityMesh {
 		boolean entity = declared == DefaultVertexFormat.ENTITY;
 		if (entity) {
 			return FORMAT;
+		}
+		if (declared != null && declared == GamePipelines.specialFoilFormat()) {
+			return SPECIAL_FOIL_FORMAT;
 		}
 
 		@SuppressWarnings("ReferenceEquality")
@@ -402,9 +412,9 @@ public final class EntityMesh {
 	 * which is what the game spells {@code Normal} as and what the fourth component being a
 	 * handedness needs. Each is a whole number of words wide, which a vertex has to stay.
 	 */
-	private static VertexFormat extend() {
-		VertexFormat.Builder builder = VertexFormat.builder(DefaultVertexFormat.ENTITY.getStepRate());
-		for (VertexFormatElement element : DefaultVertexFormat.ENTITY.getElements()) {
+	private static VertexFormat extend(VertexFormat base) {
+		VertexFormat.Builder builder = VertexFormat.builder(base.getStepRate());
+		for (VertexFormatElement element : base.getElements()) {
 			builder.addAttribute(element.name(), element.format());
 		}
 

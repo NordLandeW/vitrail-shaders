@@ -1,0 +1,5 @@
+64 item replace entity AuditPlayer weapon.mainhand with minecraft:diamond_sword[minecraft:enchantment_glint_override=true]
+128 item replace entity AuditPlayer weapon.mainhand with minecraft:compass[minecraft:enchantment_glint_override=true]
+128 item replace entity AuditPlayer weapon.offhand with minecraft:shield
+192 item replace entity AuditPlayer weapon.mainhand with minecraft:lime_stained_glass
+192 item replace entity AuditPlayer weapon.offhand with minecraft:torch

@@ -54,6 +54,8 @@ import java.util.function.Supplier;
  */
 public final class GameRender {
 
+	static final int PACK_MC_VERSION = 260300;
+
 	/** The image the game's translucent features are sent to while they are redirected. */
 	private static @Nullable GpuTextureView featuresColour;
 

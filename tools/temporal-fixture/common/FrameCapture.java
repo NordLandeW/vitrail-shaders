@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.entity.BeaconBlockEntity;
 
 import java.io.IOException;
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** Test-only Fabric mod. Each screenshot and pose belongs to one completed world render. */
 public final class FrameCapture {
 	private static final int FRAMES = positive("fixture.count", 240);
+	private static final long WARMUP_NANOS = positive("fixture.warmupSeconds", 7) * 1_000_000_000L;
 	private static final int STRIDE = positive("fixture.downsample", 1);
 	private static final double GROUND = Double.parseDouble(System.getProperty("fixture.ground", "100"));
 	private static final int[] CROP = crop(System.getProperty("fixture.crop"));
@@ -79,14 +81,16 @@ public final class FrameCapture {
 		if (!ready || (captured == 0 && game.gui.screen() != null)) {
 			return;
 		}
-		if (start == 0 && SCENE.equals("beacon") && !beaconsActive(game)) {
+		if (start == 0 && (SCENE.equals("beacon") || SCENE.equals("beacon-off"))
+				&& !beaconsReady(game, SCENE.equals("beacon"))) {
 			pose(game, 0);
 			return;
 		}
 		if (start == 0) {
+			if (SCENE.equals("mob-bow") && !SkeletonBow.ready(game.level)) return;
 			start = System.nanoTime();
 		}
-		if (++warmup < 120 || System.nanoTime() - start < 7_000_000_000L) {
+		if (++warmup < 120 || System.nanoTime() - start < WARMUP_NANOS) {
 			pose(game, 0);
 			return;
 		}
@@ -105,12 +109,28 @@ public final class FrameCapture {
 			gaps++;
 		}
 		previousCapture = id;
+		String irisState = IrisCaptureState.sample(id);
+		if (!irisState.isEmpty()) write(directory.resolve("iris-pipeline.tsv"), irisState);
+		if (captured == 0 && !irisState.isEmpty()) {
+			write(directory.resolve("iris-targets.txt"), IrisCaptureState.targetFormats());
+		}
 		var camera = game.gameRenderer.mainCamera();
 		var eye = camera.position();
 		var target = game.gameRenderer.mainRenderTarget();
 		write(directory.resolve("poses.csv"), String.format(Locale.ROOT,
 				"%d,%.5f,%.5f,%.5f,%d,%.4f,%.4f,%d,%d%n", id, eye.x, eye.y, eye.z,
 				System.nanoTime(), camera.yRot(), camera.xRot(), target.width, target.height));
+		if (SCENE.equals("held-view") || SCENE.equals("use-bow") || SCENE.equals("use-shield")) {
+			var player = game.player;
+			write(directory.resolve("held.csv"), String.format(Locale.ROOT, "%d,%s,%s,%s,%s,%d%n",
+					id, BuiltInRegistries.ITEM.getKey(player.getMainHandItem().getItem()),
+					BuiltInRegistries.ITEM.getKey(player.getOffhandItem().getItem()),
+					BuiltInRegistries.ITEM.getKey(player.getUseItem().getItem()),
+					player.isUsingItem() ? player.getUsedItemHand().name() : "NONE", player.getTicksUsingItem()));
+		}
+		if (SCENE.equals("mob-bow")) {
+			write(directory.resolve("mob-bow.csv"), SkeletonBow.capture(game, id, captured));
+		}
 		Path file = directory.resolve("frame_" + id + ".png");
 		Screenshot.takeScreenshot(target, image -> {
 			try (image) {
@@ -143,13 +163,15 @@ public final class FrameCapture {
 		}
 	}
 
-	private static boolean beaconsActive(Minecraft game) {
+	private static boolean beaconsReady(Minecraft game, boolean powered) {
 		int y = (int) GROUND;
-		return game.level != null
-				&& game.level.getBlockEntity(new BlockPos(10, y, 9)) instanceof BeaconBlockEntity white
-				&& !white.getBeamSections().isEmpty()
-				&& game.level.getBlockEntity(new BlockPos(20, y, 9)) instanceof BeaconBlockEntity red
-				&& red.getBeamSections().size() >= 2;
+		if (game.level == null
+				|| !(game.level.getBlockEntity(new BlockPos(10, y, 9)) instanceof BeaconBlockEntity white)
+				|| !(game.level.getBlockEntity(new BlockPos(20, y, 9)) instanceof BeaconBlockEntity red)) {
+			return false;
+		}
+		return powered ? !white.getBeamSections().isEmpty() && red.getBeamSections().size() >= 2
+				: white.getBeamSections().isEmpty() && red.getBeamSections().isEmpty();
 	}
 
 	private static void pose(Minecraft game, int rendered) {
@@ -157,7 +179,11 @@ public final class FrameCapture {
 		double t = step < 24 ? 0 : step < 40 ? (step - 23) / 16.0
 				: step < 64 ? 1 : step < 80 ? (79 - step) / 16.0 : 0;
 		switch (SCENE) {
-			case "static" -> {}
+			case "static", "held-view", "mob-bow" -> {}
+			case "use-bow", "use-shield" -> {
+				int phase = rendered % 192;
+				game.options.keyUse.setDown(rendered < FRAMES && (phase < 32 || phase >= 96));
+			}
 			case "cross", "block", "control" -> {
 				double x = switch (SCENE) {
 					case "cross" -> 15.75;
@@ -171,8 +197,12 @@ public final class FrameCapture {
 				game.player.snapTo(15.5 + 2.2 * Math.sin(angle), GROUND, 0.5 - 2.2 * Math.cos(angle),
 						(float) Math.toDegrees(angle), 19);
 			}
-			case "beacon" -> game.player.snapTo(15.5 + 2.0 * t, GROUND, -4.5,
+			case "beacon", "beacon-off" -> game.player.snapTo(15.5 + 2.0 * t, GROUND, -4.5,
 					(float) (8.0 - 16.0 * t), (float) (-5.0 - 52.0 * t));
+			case "items" -> {
+				int bay = step / 24;
+				game.player.snapTo(8.5 + 16 * (bay % 2), GROUND, -4.75 + 12 * (bay / 2), 0, 4);
+			}
 			case "turn" -> game.player.snapTo(15.75, GROUND, -4.5, (float) (65 * t), 9);
 			case "waterline" -> game.player.snapTo(15.75, GROUND - 1.0 - 1.4 * t, 10.5, 0, 5);
 			case "reload" -> {

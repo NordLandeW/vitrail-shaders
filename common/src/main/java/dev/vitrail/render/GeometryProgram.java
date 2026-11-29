@@ -1,5 +1,6 @@
 package dev.vitrail.render;
 
+import dev.vitrail.glsl.GlslTranslator;
 import dev.vitrail.glsl.LegacyGlsl;
 import dev.vitrail.glsl.PackProgram;
 import dev.vitrail.glsl.SodiumVertex;
@@ -336,7 +337,7 @@ final class GeometryProgram {
 
 		/** Whether the answer follows the DRAW's own image rather than the pass's. */
 		private boolean followsTheImage() {
-			return this.material != null || this.albedo;
+			return this.material != null || this.albedo || GlslTranslator.FOIL_TEXTURE.equals(this.name);
 		}
 	}
 
@@ -478,6 +479,14 @@ final class GeometryProgram {
 	/** The colour the game modulates this pass by, or null for white. */
 	private Vector4fc passColour;
 	private GpuSampler atlasSampler;
+
+	private GpuTextureView foilTexture;
+	private GpuSampler foilSampler;
+
+	void foil(GpuTextureView view, GpuSampler sampler) {
+		this.foilTexture = view;
+		this.foilSampler = sampler;
+	}
 	private boolean announced;
 	private boolean drew;
 	private boolean broken;
@@ -1461,6 +1470,9 @@ final class GeometryProgram {
 	 * it, falling back on what the pass settled where it brought none.
 	 */
 	private GpuTextureView imageView(Sampled one) {
+		if (GlslTranslator.FOIL_TEXTURE.equals(one.name)) {
+			return this.foilTexture == null ? this.constants.black() : this.foilTexture;
+		}
 		if (one.material != null) {
 			// The map that follows THIS pass's own image, which is how the block atlas, the particle
 			// atlas and every entity texture answer for themselves without this step knowing which of
@@ -1508,6 +1520,9 @@ final class GeometryProgram {
 	 * the specular map under labPBR, and {@link #passSampler} says what that costs.
 	 */
 	private GpuSampler imageSampler(Sampled one) {
+		if (GlslTranslator.FOIL_TEXTURE.equals(one.name)) {
+			return this.foilSampler == null ? one.state : this.foilSampler;
+		}
 		if (this.atlasSampler == null) {
 			return one.state;
 		}
@@ -2453,6 +2468,7 @@ final class GeometryProgram {
 		}
 
 		return ATLAS.contains(sampler) || LIGHTMAP.equals(sampler) || OVERLAY.equals(sampler)
+				|| GlslTranslator.FOIL_TEXTURE.equals(sampler)
 				// A target this pass writes counts only where the copy answers it; the pixel stands
 				// in everywhere else, and the load has already said why.
 				|| (kind == SamplerPlan.Kind.COLORTEX && (!collides(binding) || copied(binding)))

@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from iris_capture import verify_pack_pair
 from temporal_frames import frames
 
 
@@ -97,10 +98,13 @@ def pbr_reload(directories):
     before = []
     after = []
     missing_wall = []
+    evidence = None
     for folder in directories:
         marker = int((folder / "reloaded.txt").read_text())
         require(not (folder / "reload-error.txt").exists(), f"resource reload failed in {folder}")
         files = frames(folder, resume_after=marker)
+        if folder == directories[0]:
+            evidence = verify_pack_pair(*directories, [i for i, _ in files])
         pre = [(i, path) for i, path in files if i <= marker]
         post = [(i, path) for i, path in files if i > marker]
         require(len(pre) == len(files) // 3 and post, f"unexpected reload position in {folder}")
@@ -111,7 +115,7 @@ def pbr_reload(directories):
         before.append(pre)
         after.append(post[first_wall:])
         missing_wall.append(first_wall)
-    return {"before_reload": pbr(before), "after_reload": pbr(after),
+    return {"reference": evidence, "before_reload": pbr(before), "after_reload": pbr(after),
             "frames_until_wall_returned": missing_wall}
 
 
@@ -215,6 +219,27 @@ def check_beacon_casters(log_path):
                 f"{piece} was drawn into the shadow map")
 
 
+def beacon_receivers(powered, unpowered, powered_evidence):
+    beacon_poses([*powered, *unpowered])
+    iris, vitrail = unpowered
+    unpowered_evidence = verify_pack_pair(iris[0][1].parent, vitrail[0][1].parent, [i for i, _ in iris])
+    require(powered_evidence == unpowered_evidence, "beacon power controls used different packs or renderers")
+    # At the first, level pose these rectangles lie on the striped rear wall and
+    # near stone floor, away from the two visible beams and their bases.
+    regions = {"wall": (slice(173, 187), slice(280, 333)), "floor": (slice(244, 343), slice(30, 535))}
+    output = {}
+    for name, region in regions.items():
+        changes = []
+        for on, off in zip(powered, unpowered, strict=True):
+            crops = [np.median([pixels(path)[region] for _, path in sequence[8:24]], axis=0)
+                     for sequence in (on, off)]
+            difference = np.mean(np.abs(crops[0] - crops[1]), axis=2)
+            changes.append(float(np.quantile(difference, 0.99)))
+        output[name] = {"p99_rgb_change_iris_vitrail": changes}
+        require(changes[1] <= changes[0] + 4, f"extra powered-beacon shading on {name}: {changes}")
+    return output
+
+
 def beacon_itrp(sets, marker):
     beacon_poses([*sets, marker])
     measurements = {"red": [], "white": []}
@@ -256,6 +281,8 @@ def main():
     parser.add_argument("vitrail", type=Path)
     parser.add_argument("--beam-mask", type=Path, help="Iris beacon diagnostic capture for beacon-itrp")
     parser.add_argument("--caster-log", type=Path, help="also check shadow casters in the Vitrail beacon-itrp run log")
+    parser.add_argument("--unpowered", nargs=2, type=Path, metavar=("IRIS", "VITRAIL"),
+                        help="matching beacon-off captures for wall and ground comparisons")
     args = parser.parse_args()
     if (args.feature == "beacon-itrp") != (args.beam_mask is not None):
         parser.error("beacon-itrp requires --beam-mask; other comparisons use the two capture directories")
@@ -263,13 +290,18 @@ def main():
         if args.feature != "beacon-itrp":
             parser.error("--caster-log applies to beacon-itrp")
         check_beacon_casters(args.caster_log)
+    if args.unpowered and args.feature != "beacon-itrp":
+        parser.error("--unpowered applies to beacon-itrp")
     if args.feature == "pbr-reload":
         print(json.dumps(pbr_reload([args.iris, args.vitrail])))
         return
     sets = [frames(folder) for folder in (args.iris, args.vitrail)]
     require(len(sets[0]) == len(sets[1]) and len(sets[0]) >= 96, "expected matching captures of at least 96 frames")
+    evidence = verify_pack_pair(args.iris, args.vitrail, [i for i, _ in sets[0]])
     result = beacon_itrp(sets, frames(args.beam_mask)) if args.beam_mask else checks[args.feature](sets)
-    print(json.dumps({"frames_per_renderer": len(sets[0]), **result}))
+    if args.unpowered:
+        result["receivers"] = beacon_receivers(sets, [frames(folder) for folder in args.unpowered], evidence)
+    print(json.dumps({"reference": evidence, "frames_per_renderer": len(sets[0]), **result}))
 
 
 if __name__ == "__main__":

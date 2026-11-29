@@ -1,0 +1,4 @@
+gamemode spectator AuditPlayer
+time set 6000
+tp AuditPlayer 15.75 280 -4.5 90 -22
+weather rain 999999

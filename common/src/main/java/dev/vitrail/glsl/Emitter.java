@@ -41,7 +41,7 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 		Set<String> declaredNames, Map<String, String> synthesized,
 		Map<String, VolumeAtlas> readVolumes, Map<Integer, Output> packOutputs,
 		int maxFragmentOutput, Map<String, String> owedOutputs, VaryingSplit splits,
-		int gameTextureMatrix, int gameModelView, int softRewrites, int trigCalls, int hashCalls,
+		int gameTextureMatrix, int gameModelView, int softRewrites, int trigCalls,
 		Set<String> packBuiltinCalls,
 		boolean mainWrapped, boolean depthEpilogue, boolean terrainPrologue,
 		boolean distantPrologue, boolean entityWrapped, boolean linesWrapped,
@@ -156,8 +156,8 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 				}
 				case TERRAIN, TERRAIN_SEPARATE_AO -> lines.addAll(SodiumVertex.prologue(this.bound,
 						this.used, this.synthesized, this.inputs.separateAo()));
-				case ENTITY, ENTITY_FULLBRIGHT -> lines.addAll(
-						EntityVertex.prologue(this.used, this.synthesized, this.inputs.fullbright()));
+				case ENTITY, ENTITY_FULLBRIGHT, ENTITY_FOIL, ENTITY_FOIL_SPECIAL -> lines.addAll(
+						EntityVertex.prologue(this.used, this.synthesized, this.inputs));
 				case GLINT -> lines.addAll(GlintVertex.prologue(this.used, this.synthesized));
 				case CRUMBLING -> lines.addAll(CrumblingVertex.prologue(this.used, this.synthesized));
 				case MOVING_BLOCK, BEACON_BEAM -> lines.addAll(
@@ -306,27 +306,21 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 			}
 		}
 
-		// One overload per vector the idiom hashes. The bits are hashed rather than the sine of a
-		// huge argument, which is the whole of rewriteGoldbergHash.
-		if (this.hashCalls > 0) {
-			lines.add("float " + GlslTranslator.HASH + "(vec2 ofP) {"
-					+ " uvec2 ofV = floatBitsToUint(ofP);"
-					+ " uint ofN = (ofV.x * 1597334677u) ^ (ofV.y * 3812015801u);"
-					+ " ofN ^= ofN >> 16u;"
-					+ " ofN *= 2246822519u;"
-					+ " ofN ^= ofN >> 13u;"
-					+ " ofN *= 3266489917u;"
-					+ " ofN ^= ofN >> 16u;"
-					+ " return float(ofN) * 2.3283064365386963e-10; }");
-			lines.add("float " + GlslTranslator.HASH + "(vec3 ofP) {"
-					+ " uvec3 ofV = floatBitsToUint(ofP);"
-					+ " uint ofN = ofV.x ^ (ofV.y * 1597334677u) ^ (ofV.z * 3812015801u);"
-					+ " ofN ^= ofN >> 16u;"
-					+ " ofN *= 2246822519u;"
-					+ " ofN ^= ofN >> 13u;"
-					+ " ofN *= 3266489917u;"
-					+ " ofN ^= ofN >> 16u;"
-					+ " return float(ofN) * 2.3283064365386963e-10; }");
+		// The reference GL driver rounds the first product and accumulates the other terms
+		// with fused multiply-adds. An unconstrained Vulkan dot can reassociate a calling
+		// expression such as (cell + 1) with its coefficient, changing shared noise samples.
+		if (this.used.contains(GlslTranslator.NOISE_DOT)) {
+			lines.add("float " + GlslTranslator.NOISE_DOT + "(float a, float b) {"
+					+ " precise float s = a * b; return s; }");
+			for (int width = 2; width <= 4; width++) {
+				String shape = "vec" + width;
+				StringBuilder body = new StringBuilder("float " + GlslTranslator.NOISE_DOT
+						+ "(" + shape + " a, " + shape + " b) { precise float s = a.x * b.x;");
+				for (char component : "yzw".substring(0, width - 1).toCharArray()) {
+					body.append(" s = fma(a.").append(component).append(", b.").append(component).append(", s);");
+				}
+				lines.add(body + " return s; }");
+			}
 		}
 
 		// Only the helpers a call was sent to, which happens on MoltenVK alone. See PackBuiltins.
@@ -348,6 +342,22 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 		// GlslTranslator.FRONT_COLOUR says what it is and why writing it is enough.
 		if (this.stage == ProgramStage.VERTEX && this.used.contains(GlslTranslator.FRONT_COLOUR)) {
 			lines.add("vec4 " + GlslTranslator.FRONT_COLOUR + ";");
+		}
+
+		if (varyings.contains(GlslTranslator.FOIL_UV)) {
+			bridgeVarying(lines, "", "vec2", GlslTranslator.FOIL_UV);
+		}
+
+		if (this.engineDefines.containsKey("IRIS_INLINE_GLINT")) {
+			if (this.used.contains("mc_hasGlint")) {
+				lines.add("bool mc_hasGlint() { return " + this.inputs.inlineFoil() + "; }");
+			}
+			if (this.used.contains("mc_sampleGlint")) {
+				String rgb = this.inputs.inlineFoil()
+						? LegacyGlsl.GLINT_ALPHA + " * texture(" + GlslTranslator.FOIL_TEXTURE
+								+ ", " + GlslTranslator.FOIL_UV + ").rgb" : "vec3(0.0)";
+				lines.add("vec3 mc_sampleGlint() { return " + rgb + "; }");
+			}
 		}
 
 		// The same rule for the overlay colour, and it arrives here by the same road: the union says
@@ -478,7 +488,7 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 			lines.add("void of_ForwardGeometry(int corner);");
 			// Entity IDs and overlays are constant on each primitive. Fog interpolates, so a
 			// pass-through vertex takes its own corner regardless of the pack's emission order.
-			String corner = forwarded.contains(GlslTranslator.FOG_COORD)
+			String corner = forwarded.contains(GlslTranslator.FOG_COORD) || forwarded.contains(GlslTranslator.FOIL_UV)
 					? "int ofCorner = 0; for (int i = 1; i < gl_in.length(); ++i)"
 							+ " if (all(equal(gl_in[i].gl_Position, gl_Position))) ofCorner = i; "
 					: "const int ofCorner = 0; ";
@@ -499,6 +509,7 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 	private List<String> geometryForwarded(Set<String> varyings) {
 		List<String> names = new ArrayList<>(GlslTranslator.ENTITY_IDS);
 		names.add(GlslTranslator.ENTITY_COLOR);
+		names.add(GlslTranslator.FOIL_UV);
 		if (!this.used.contains(GlslTranslator.FOG_COORD)) {
 			names.add(GlslTranslator.FOG_COORD);
 		}
@@ -597,6 +608,10 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 				+ (this.terrainPrologue ? SodiumVertex.PROLOGUE + "(); " : "")
 				+ (this.distantPrologue ? DistantVertex.PROLOGUE + "(); " : "")
 				+ tessellationInputs(varyings)
+				+ (this.stage == ProgramStage.VERTEX && varyings.contains(GlslTranslator.FOIL_UV)
+						? GlslTranslator.FOIL_UV + " = (" + LegacyGlsl.GAME_TEXTURE_MATRIX + " * vec4("
+								+ (this.inputs == VertexInputs.ENTITY_FOIL_SPECIAL ? "UV3" : "UV0")
+								+ ", 0.0, 1.0)).xy; " : "")
 				+ overlayPrologue()
 				+ identifierPrologue(varyings)
 				+ (wrapsFragment() ? GlslTranslator.ORDER_OUTPUTS + "(); " : "")

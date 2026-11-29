@@ -360,13 +360,10 @@ public final class SodiumVertex {
 		lines.add("\tvec2 ofInward = vec2(a_TexCoord >> 15u) * 2.0 - 1.0;");
 		lines.add("\tof_MultiTexCoord0 = vec4(vec2(a_TexCoord & 32767u) / 32768.0"
 				+ " + ofInward * of_TexShrink, 0.0, 1.0);");
-		// The light map RAW, as the mesh carries it, which is a pair of levels from nought to two
-		// hundred and forty. Dividing by 256 here is the same mistake as answering
-		// gl_TextureMatrix[1] with the identity, seen from the other end: the scale belongs in that
-		// matrix, where the pack applies it itself and where the half texel that centres the sample
-		// on its level comes with it. Iris carries the raw pair too, SodiumTransformer.java:228,
-		// and so does every other family of this engine.
-		lines.add("\tof_MultiTexCoord1 = vec4(vec2(a_LightAndData.xy), 0.0, 1.0);");
+		// Sodium's CompactChunkVertex centres both light coordinates while encoding (8..248).
+		// Iris's XHFPTerrainVertex and legacy packs use raw light (0..240). The pack can then
+		// apply the half-texel offset once through gl_TextureMatrix[1].
+		lines.add("\tof_MultiTexCoord1 = vec4(vec2(a_LightAndData.xy) - vec2(8.0), 0.0, 1.0);");
 		// Asked of the carried list and not of ANSWERED, this being the one name of the head that is
 		// no spelling of the pack's. A pack no chunk program of which reads gl_Normal leaves the
 		// element off the mesh, and what stands here is then the constant every other family hands
