@@ -42,6 +42,14 @@ public final class FrameCapture {
 
 	private FrameCapture() {}
 
+	public static boolean observesSelection() {
+		return GlassScene.enabled(SCENE);
+	}
+
+	public static void beforeWorld(Minecraft game, boolean renderOutline) {
+		GlassScene.observe(game, renderOutline, GROUND, SCENE.equals("glass-unselected"));
+	}
+
 	public static void afterWorld(Minecraft game) {
 		int id = ++render;
 		var server = game.getSingleplayerServer();
@@ -79,6 +87,10 @@ public final class FrameCapture {
 			});
 		}
 		if (!ready || (captured == 0 && game.gui.screen() != null)) {
+			return;
+		}
+		if (start == 0 && observesSelection() && !GlassScene.ready(game, GROUND)) {
+			pose(game, 0);
 			return;
 		}
 		if (start == 0 && (SCENE.equals("beacon") || SCENE.equals("beacon-off"))
@@ -131,6 +143,10 @@ public final class FrameCapture {
 		if (SCENE.equals("mob-bow")) {
 			write(directory.resolve("mob-bow.csv"), SkeletonBow.capture(game, id, captured));
 		}
+		if (observesSelection()) {
+			if (captured == 0) write(directory.resolve("glass.csv"), GlassScene.HEADER);
+			write(directory.resolve("glass.csv"), GlassScene.capture(id, captured, SCENE, GROUND));
+		}
 		Path file = directory.resolve("frame_" + id + ".png");
 		Screenshot.takeScreenshot(target, image -> {
 			try (image) {
@@ -180,6 +196,8 @@ public final class FrameCapture {
 				: step < 64 ? 1 : step < 80 ? (79 - step) / 16.0 : 0;
 		switch (SCENE) {
 			case "static", "held-view", "mob-bow" -> {}
+			case "glass", "glass-unselected" -> GlassScene.pose(game, rendered, GROUND,
+					SCENE.equals("glass-unselected"));
 			case "use-bow", "use-shield" -> {
 				int phase = rendered % 192;
 				game.options.keyUse.setDown(rendered < FRAMES && (phase < 32 || phase >= 96));

@@ -20,27 +20,15 @@ import java.util.Set;
  * one, along the screen normal of the edge's projection ({@code core/rendertype_lines.vsh}). The
  * mesh itself is thin; the width is made in the vertex stage or it is not made at all.
  * <p>
- * <strong>Iris keeps that widening and puts it AROUND the pack's own main</strong>
- * ({@code transform/transformer/VanillaTransformer.java:188-222}): the pack's main runs twice,
- * once with the edge's direction added to the position, which projects the far end, and once
- * without, which projects the vertex itself, and the two clip positions are widened the way the
- * game's stage widens them, short of the 255/256 shrink towards the eye the game's stage applies
- * to both before projecting them, which Iris leaves to the pack and so does this. {@code
- * gl_Normal} is answered with the constant a mesh without a normal gets, plus Z, since the
- * element it comes from is a direction and not a surface normal ({@code :143-148}); {@code
- * vaNormal} keeps the element, which is what a pack written for Iris reads when it widens by
- * itself. {@link GlslTranslator} writes the same wrapper, and this head declares what it reads:
- * {@link #OFFSET}, the direction added to the position on the first run, and {@link #WIDEN}, the
- * function that pushes the vertex off the line.
+ * A dedicated {@code gbuffers_line} program owns the expansion. Iris selects its core transformer
+ * for that program regardless of the declared GLSL profile, supplying the actual position and edge
+ * direction and running the pack's main once. A core-profile basic fallback has the same contract.
  * <p>
- * <strong>One guard Iris has not got, and it is a divergence written out in the three parts one
- * owes.</strong> What Iris does: it normalises the screen direction between the two clip positions
- * whatever they are ({@code VanillaTransformer.java:203}). What makes that wrong here: a pack that
- * widens by itself reads {@code vaPosition}, which carries no offset under Iris either
- * ({@code VanillaCoreTransformer.java:100}), so its two runs hand back one position, and
- * normalising nought is a NaN that lands in the clip position; Complementary and Photon both
- * widen by themselves. What it costs the image: nothing that Iris draws, since a NaN draws
- * nothing; {@link #WIDEN} leaves such an edge where the pack put it instead.
+ * A compatibility-profile fallback instead receives Iris's legacy wrapper: main runs once with the
+ * edge direction added to the position and once without it, then {@link #WIDEN} expands between
+ * the two projected endpoints. Its legacy normal is plus Z; {@code vaNormal} still reads the edge
+ * direction. Only this path needs {@link #OFFSET}. The widening leaves a zero screen direction
+ * alone rather than normalising it into a NaN.
  * <p>
  * The light map is answered at full light, which is what Iris hands a mesh without a light
  * element ({@code VanillaTransformer.java:103-105}), the sampler behind it staying the real light
@@ -73,26 +61,29 @@ public final class LinesVertex {
 	 *                    pack that never asks
 	 * @param synthesized the vertex inputs the pack declared for itself and that were taken out of
 	 *                    the body, by name and with the type the pack gave them
+	 * @param coreProfile whether the pack owns the expansion and reads the actual edge direction
 	 */
-	public static List<String> prologue(Set<String> used, Map<String, String> synthesized) {
+	public static List<String> prologue(Set<String> used, Map<String, String> synthesized,
+			boolean coreProfile) {
 		List<String> lines = new ArrayList<>();
 
 		for (String attribute : ATTRIBUTES) {
 			lines.add("in " + VertexPrologue.elementType(attribute) + " " + attribute + ";");
 		}
 
-		lines.add("vec3 " + OFFSET + " = vec3(0.0);");
-		lines.add("#define of_Vertex vec4(Position + " + OFFSET + ", 1.0)");
+		if (coreProfile) {
+			lines.add("#define of_Vertex vec4(Position, 1.0)");
+		} else {
+			lines.add("vec3 " + OFFSET + " = vec3(0.0);");
+			lines.add("#define of_Vertex vec4(Position + " + OFFSET + ", 1.0)");
+		}
 		lines.add("#define of_Color Color");
 		lines.add("#define of_MultiTexCoord0 vec4(0.5, 0.5, 0.0, 1.0)");
 		lines.add("#define of_MultiTexCoord1 " + EntityVertex.FULL_LIGHT);
 		lines.add("#define of_MultiTexCoord2 " + EntityVertex.FULL_LIGHT);
 		lines.addAll(VertexPrologue.blankTexCoords());
 
-		// The element is the edge's direction and not a surface normal, so what a pack takes for
-		// the normal is the constant every mesh without one gets, which is Iris's own answer for
-		// this mesh (VanillaTransformer.java:146-147).
-		lines.add("#define of_Normal vec3(0.0, 0.0, 1.0)");
+		lines.add("#define of_Normal " + (coreProfile ? "Normal.xyz" : "vec3(0.0, 0.0, 1.0)"));
 
 		VertexPrologue.globals(used, synthesized, Map.of()).forEach((name, type) -> lines.add(
 				ANSWERED.contains(name)

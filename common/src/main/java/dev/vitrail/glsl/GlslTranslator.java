@@ -523,8 +523,8 @@ public final class GlslTranslator {
 	private final Map<String, String> synthesized = new LinkedHashMap<>();
 
 	/**
-	 * Whether the unit's version line sends it down Iris's core path: a {@code core} profile, or
-	 * version 150 and up with no profile named ({@code TransformPatcher.java:151}).
+	 * Whether Iris uses core inputs: a dedicated line program, a {@code core} profile, or version
+	 * 150 and up with no profile named ({@code TransformPatcher}).
 	 */
 	private boolean coreProfile;
 
@@ -700,6 +700,11 @@ public final class GlslTranslator {
 		this.alphaTest = alphaTest;
 		this.coverage = coverage;
 		this.program = program;
+		// Iris forces a dedicated line program onto its core input path, even when the pack
+		// declares a compatibility profile. A basic fallback still follows its declared profile.
+		this.coreProfile = inputs == VertexInputs.LINES
+				&& (unit.entry().equals("gbuffers_line.vsh")
+						|| unit.entry().endsWith("/gbuffers_line.vsh"));
 
 		// Tokens cost far more than the text they came from, roughly seventy bytes each, so a unit
 		// the expander should never have produced has to be refused before it is read rather than
@@ -1636,7 +1641,7 @@ public final class GlslTranslator {
 			} else if (!token.directive().equals("version")) {
 				continue;
 			} else {
-				this.coreProfile = declaresCoreProfile(index);
+				this.coreProfile |= declaresCoreProfile(index);
 			}
 
 			this.tokens.blankDirective(index);
@@ -4239,7 +4244,7 @@ public final class GlslTranslator {
 		boolean distant = this.inputs == VertexInputs.DISTANT;
 		boolean depth = namesClipPosition();
 		boolean identifiers = this.inputs.identifiers();
-		boolean lines = this.inputs == VertexInputs.LINES;
+		boolean lines = this.inputs == VertexInputs.LINES && !this.coreProfile;
 		if (!terrain && !distant && !depth && !identifiers && !lines) {
 			return;
 		}

@@ -105,6 +105,15 @@ The `reload` scene requests a client resource reload one third of the way
 through capture, waits for completion, and writes the render ID to
 `capture/reloaded.txt`. Analyze the pre- and post-reload segments separately.
 
+### Glass outlines and refraction
+
+The [glass fixture](../tools/temporal-fixture/features/glass.md) supplies yellow stained-glass
+blocks and panes with an opaque reference. Use its `glass` and `glass-unselected` scenes to
+compare selected outlines and moving glass interiors against Iris with matching pack settings.
+This fixture keeps the HUD visible for natural block selection and captures before HUD drawing.
+Its per-frame selection record distinguishes an actual selected outline from a missing or stale
+hit result; validate that record as well as the rendered frames.
+
 ### Shadow composites, tessellation, materials and signs
 
 The [item gallery and first-person fixtures](item-rendering-tests.md) cover equipment, item displays, transparencies, item use and Iris pipeline verification.

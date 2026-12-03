@@ -33,6 +33,7 @@
 		"sodium.MixinDefaultChunkRenderer",
 		"sodium.DefaultFluidRendererMixin",
 		"EntityRenderDispatcherMixin",
+		"FeatureRenderDispatcherMixin",
 		"FlameFeatureRendererMixin",
 		"GameRendererBlurMixin",
 		"GameRendererMixin",

@@ -1,0 +1,22 @@
+gamerule minecraft:advance_time false
+gamerule minecraft:advance_weather false
+gamerule minecraft:spawn_mobs false
+difficulty peaceful
+gamemode creative AuditPlayer
+weather clear
+time set 3000
+fill 5 280 -5 26 287 8 minecraft:air
+fill 5 279 -5 26 279 8 minecraft:smooth_stone
+fill 5 280 7 26 286 7 minecraft:white_concrete
+fill 8 280 7 8 286 7 minecraft:black_concrete
+fill 10 280 7 10 286 7 minecraft:red_concrete
+fill 14 280 7 14 286 7 minecraft:black_concrete
+fill 16 280 7 16 286 7 minecraft:red_concrete
+fill 20 280 7 20 286 7 minecraft:black_concrete
+fill 22 280 7 22 286 7 minecraft:red_concrete
+setblock 9 281 0 minecraft:yellow_stained_glass
+fill 14 281 0 16 281 0 minecraft:yellow_stained_glass_pane
+setblock 21 281 0 minecraft:stone
+item replace entity AuditPlayer weapon.mainhand with minecraft:air
+item replace entity AuditPlayer weapon.offhand with minecraft:air
+tp AuditPlayer 8.20032 280 -3.07083 -20 1.808

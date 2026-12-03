@@ -320,14 +320,13 @@ public final class LegacyGlsl {
 	 * {@link #ENTITY_UNIFORMS}; it is drawn from a render type all the same, and the matrix that
 	 * render type was prepared with is the whole of its animation.
 	 * <p>
-	 * The glint is the one name here that is not already under an entity root, and it enters as a
-	 * root rather than through the tree because its parent is {@code gbuffers_textured}
-	 * ({@code pack/model/ProgramFallbacks.java:82}), which a sky pass reaches as well. A pack that
-	 * serves both out of one file is read twice, once per answer, which is what the translation key
-	 * of {@code PackProgram.loadGeometry} carries.
+	 * Glint and lines enter as roots of their own: their fallback programs also serve draws which
+	 * do not bind this block. Line draws carry the game's layering transform here, so using only
+	 * the camera matrix loses that depth offset. A file shared with another family is translated
+	 * separately, as recorded in the key of {@code PackProgram.loadGeometry}.
 	 */
 	private static final Set<String> GAME_DRAW_ROOTS =
-			Stream.concat(ENTITY_ROOTS.stream(), Stream.of("gbuffers_armor_glint"))
+			Stream.concat(ENTITY_ROOTS.stream(), Stream.of("gbuffers_armor_glint", "gbuffers_line"))
 					.collect(Collectors.toUnmodifiableSet());
 
 	/** The two roots above whose pass is drawn from the light rather than from the camera. */

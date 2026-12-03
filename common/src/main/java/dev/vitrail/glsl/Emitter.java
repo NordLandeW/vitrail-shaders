@@ -165,8 +165,10 @@ record Emitter(ProgramStage stage, VertexInputs inputs, List<String> bound, Alph
 				case GLYPH, GLYPH_WORLD -> lines.addAll(
 						GlyphVertex.prologue(this.bound, this.used, this.synthesized));
 				case LINES -> {
-					lines.addAll(LinesVertex.prologue(this.used, this.synthesized));
-					lines.addAll(LinesVertex.widen());
+					lines.addAll(LinesVertex.prologue(this.used, this.synthesized, this.coreProfile));
+					if (this.linesWrapped) {
+						lines.addAll(LinesVertex.widen());
+					}
 				}
 				case PARTICLE -> lines.addAll(ParticleVertex.prologue(this.used, this.synthesized));
 				case SKY -> lines.addAll(SkyVertex.prologue(this.bound, this.used, this.synthesized));
